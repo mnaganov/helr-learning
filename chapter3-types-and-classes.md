@@ -4,66 +4,68 @@
 
 ### Logical values
 
-Haskell: `Bool` type, `False` and `True` values
-Elisp: `booleanp` test predicate, `nil` and `t` values (no need to quote)
-Rust: `bool` type, `false` and `true` values
+- **Haskell:** `Bool` type, `False` and `True` values
+- **Elisp:** `booleanp` test predicate, `nil` and `t` values (no need to quote)
+- **Rust:** `bool` type, `false` and `true` values
 
 ### Single characters
 
-Haskell: `Char` type, Unicode
-Elisp: `characterp` test predicate, Unicode (superset). Represented by an integer
-       (the character code). A character constant uses leading `?`: `?A`.
-Rust: `char` type, Unicode, stored as 32-bit word
+- **Haskell:** `Char` type, Unicode
+- **Elisp:** `characterp` test predicate, Unicode (superset). Represented by an
+  integer (the character code). A character constant uses leading `?`: `?A`.
+- **Rust:** `char` type, Unicode, stored as 32-bit word
 
 ### Strings of characters
 
-Haskell: `String` type
-Elisp: arrays of characters, fixed length, `stringp` test predicate
-Rust: `String` type owns its contents, must contain valid UTF-8. `str` type
-is a view (string slice), equivalent to an array of bytes (`u8`), but still
-must be valid UTF-8.
+- **Haskell:** `String` type
+- **Elisp:** arrays of characters, fixed length, `stringp` test predicate
+- **Rust:** `String` type owns its contents, must contain valid UTF-8. `str`
+  type is a view (string slice), equivalent to an array of bytes (`u8`), but
+  still must be valid UTF-8.
 
 ### Fixed-precision integers
 
-Haskell: `Int` type, 64-bit
-Elisp: `fixnump`, "fixnums", the range depends on the machine word size
-Rust: `i..` and `u..` types with specified width, `i|usize` for machine word sized
-      The type `integer` can be printed by the compiler, however it's not a valid
-      type name.
+- **Haskell:** `Int` type, 64-bit
+- **Elisp:** `fixnump`, "fixnums", the range depends on the machine word size
+- **Rust:** `i..` and `u..` types with specified width, `i|usize` for machine
+  word sized The type `integer` can be printed by the compiler, however it's not
+  a valid type name.
 
 ### Arbitraty-precision integers
 
-Haskell: `Integer` type
-Elisp: `bignump`, "bignums"
-Rust: only available as a non-standard package `rug`, `rug::Integer`
+- **Haskell:** `Integer` type
+- **Elisp:** `bignump`, "bignums"
+- **Rust:** only available as a non-standard package `rug`, `rug::Integer`
 
 ### Single-precision floating-point numbers
 
-Haskell: `Float` type
-Elisp: none
-Rust: `f32`
+- **Haskell:** `Float` type
+- **Elisp:** none
+- **Rust:** `f32`
 
 ### Double-precision floating-point numbers
 
-Haskell: `Double` type
-Elisp: `floatp`
-Rust: `f64`
+- **Haskell:** `Double` type
+- **Elisp:** `floatp`
+- **Rust:** `f64`
 
 ## 3.3 List types
 
-Haskell: `[]`, any length
-Elisp: `'()` for lists, `[]` for arrays. Arrays are fixed size, with constant
-       element access time. Arrays, lists and strings are generalized as "sequences".
-Rust: arrays `[]` (fixed size) and vectors `std::Vec` (dynamic)
+- **Haskell:** `[]`, any length
+- **Elisp:** `'()` for lists, `[]` for arrays. Arrays are fixed size, with
+  constant element access time. Arrays, lists and strings are generalized as
+  "sequences".
+- **Rust:** arrays `[]` (fixed size) and vectors `std::Vec` (dynamic)
 
 ## 3.4 Tuple types
 
-Haskell: `()`, length must be known because arity is part of the type
-Elisp: also lists, see https://www.codeproject.com/Articles/1186940/Lisps-Mysterious-Tuple-Problem
-       However, for pairs, the "cons cell" representation is often used.
-       Note that it can't be used for storing two lists because lists are also
-       built from cons cells.
-Rust: `()`
+- **Haskell:** `()`, length must be known because arity is part of the type
+- **Elisp:** also lists, see
+  https://www.codeproject.com/Articles/1186940/Lisps-Mysterious-Tuple-Problem
+  However, for pairs, the "cons cell" representation is often used. Note that
+  it can't be used for storing two lists because lists are also built from cons
+  cells.
+- **Rust:** `()`
 
 ## 3.6 Curried functions
 
