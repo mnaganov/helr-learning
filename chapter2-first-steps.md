@@ -25,11 +25,14 @@
 14
 >> (2+3)*4
 20
->> (3.0_f32.powf(2.0_f32) + 4.0_f32.powf(2.0_f32)).sqrt()
+>> (3.0_f64.powi(2) + 4.0_f64.powi(2)).sqrt()
+5.0
+>> 3.0_f64.hypot(4.0)
 5.0
 ```
 
-**Note:** need to specify types for numbers in case when it's ambiguous.
+**Note:** number types must be specified when ambiguous; it's enough to annotate
+the number the method is called on.
 
 ## 2.3 Standard prelude
 
@@ -106,13 +109,13 @@ exists.
 ```rust
 >> [1,2,3,4,5].first()
 Some(1)
->> vec![1,2,3,4,5].split_off(1)
+>> [1,2,3,4,5].split_first().unwrap().1
 [2, 3, 4, 5]
 >> [1,2,3,4,5].get(2)
 Some(3)
->> &[1,2,3,4,5][2]
+>> [1,2,3,4,5][2]
 3
->> [1,2,3,4,5][0..3]
+>> [1,2,3,4,5][..3]
 [1, 2, 3]
 >> [1,2,3,4,5][3..]
 [4, 5]
@@ -122,20 +125,31 @@ Some(3)
 15
 >> [1,2,3,4,5].iter().product::<i32>()
 120
->> { let mut v = vec![1,2]; v.extend(vec![3,4,5]); v }
+>> [&[1,2] as &[i32], &[3,4,5]].concat()
 [1, 2, 3, 4, 5]
->> [1,2,3,4,5].iter().copied().rev().collect::<Vec<_>>()
+>> [1,2,3,4,5].into_iter().rev().collect::<Vec<_>>()
+[5, 4, 3, 2, 1]
+>> { let mut a = [1,2,3,4,5]; a.reverse(); a }
 [5, 4, 3, 2, 1]
 ```
 
-**Note 1:** There are "safe" and "unsafe" methods. The former return `Some|None`,
-the latter throw an exception.
+**Notes:**
 
-**Note 2:** Plain `[1,2,3,4,5]` is an array type which does not have all the
-methods of a vector type, `Vec`.
-
-**Note 3:** No standard method which extends a vector and returns the result.
-`concat` does not seem to work with vectors of different length.
+1.  There are methods that return `Some|None` to work around an invalid input
+    (e.g. out-of-range index), and methods that cause a panic condition in that
+    case. To extract the value from `Some` we use `unwrap()`.
+2.  Plain `[1,2,3,4,5]` is an array type. Arrays and vectors (`Vec` type) share
+    all the methods of a slice type, while vectors have methods that can change
+    the size.
+3.  `split_first()` returns head and tail as a tuple with fields accessed by
+    `.0`, `.1`.
+4.  In Rust, `&[1, 2]` produces a reference to an array of 2 elements, which has
+    a different type than a reference to an array of 3 elements. After
+    converting this reference to a reference to a slice of any length `&[i32]`,
+    all other array elements are automatically converted to the same type
+    ("unsized coercion").
+5.  Unlike `iter()`, on an array or `Vec`, `into_iter()` gives values
+    themselves.
 
 `chapter2-test.hs`
 ```haskell
@@ -185,19 +199,22 @@ integer if all the arguments are integers.
 fn double<T: std::ops::Add<Output=T> + Copy>(x: T) -> T { x + x }
 fn quadruple<T: std::ops::Add<Output=T> + Copy>(x: T) -> T { double(double(x)) }
 fn factorial(n: u64) -> u64 { (1..=n).product() }
-fn average(ns: &[i32]) -> i32 {
-    (ns.iter().sum::<i32>() as i64 / ns.len() as i64) as i32
-}
+fn average(ns: &[i32]) -> i32 { ns.iter().sum::<i32>() / ns.len() as i32 }
 ```
 
-**Note:** Functions `double` and `quadruple` are defined to be as generic as
-possible. In `average` the issue is that `len()` returns `usize` type, and
-it can not be used in a division with other integer types.
+**Notes:**
+
+1.  Functions `double` and `quadruple` are defined to be as generic as possible.
+    In `average` the issue is that `len()` returns `usize` type, and it can not
+    be used in a division with other integer types.
+2.  In Haskell, `div` rounds down, in Rust `/` rounds towards zero. Because of
+    that, the results of `average` will be different on arrays with elements
+    summing into a negative number.
 
 ```rust
 >> quadruple(10)
 40
->> [1,2,3,4,5][0..double(2)]
+>> [1,2,3,4,5][..double(2)]
 [1, 2, 3, 4]
 >> factorial(10)
 3628800
@@ -242,13 +259,22 @@ it can not be used in a division with other integer types.
 ```
 
 ```rust
->> fn last<S>(x:&[S]) -> &S { &x[x.len()-1] }
+>> fn last<T>(xs: &[T]) -> &T { &xs[xs.len()-1] }
 >> last(&[1,2,3,4,5])
 5
->> fn init<S>(x:&[S]) -> &[S] { &x[0..x.len()-1] }
+>> fn last_b<T>(xs: &[T]) -> &T { xs.last().unwrap() }
+>> last_b(&[1,2,3,4,5])
+5
+>> fn last_r<T>(xs: &[T]) -> &T { xs.iter().rev().next().unwrap() }
+>> last_r(&[1,2,3,4,5])
+5
+>> fn init<T>(xs: &[T]) -> &[T] { &xs[..xs.len()-1] }
 >> init(&[1,2,3,4,5])
 [1, 2, 3, 4]
+>> fn init_b<T>(xs: &[T]) -> &[T] { xs.split_last().unwrap().1 }
+>> init_b(&[1,2,3,4,5])
+[1, 2, 3, 4]
+>> fn init_r<T>(xs: &[T]) -> Vec<&T> { xs.iter().rev().skip(1).rev().collect() }
+>> init_r(&[1,2,3,4,5])
+[1, 2, 3, 4]
 ```
-
-**Note:** Looking at how `reverse` was done in Rust, the second approach will
-look too bulky.
