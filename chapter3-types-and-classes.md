@@ -13,14 +13,15 @@
 - **Haskell:** `Char` type, Unicode
 - **Elisp:** `characterp` test predicate, Unicode (superset). Represented by an
   integer (the character code). A character constant uses leading `?`: `?A`.
-- **Rust:** `char` type, Unicode, stored as 32-bit word
+- **Rust:** `char` type, Unicode scalar value (excludes surrogate code points),
+  stored as 32-bit word
 
 ### Strings of characters
 
 - **Haskell:** `String` type
 - **Elisp:** arrays of characters, fixed length, `stringp` test predicate
 - **Rust:** `String` type owns its contents, must contain valid UTF-8. `str`
-  type is a view (string slice), equivalent to an array of bytes (`u8`), but
+  type is a view (string slice), equivalent to a slice of bytes (`u8`), but
   still must be valid UTF-8.
 
 ### Fixed-precision integers
@@ -28,14 +29,15 @@
 - **Haskell:** `Int` type, 64-bit
 - **Elisp:** `fixnump`, "fixnums", the range depends on the machine word size
 - **Rust:** `i..` and `u..` types with specified width, `i|usize` for machine
-  word sized The type `integer` can be printed by the compiler, however it's not
-  a valid type name.
+  word (pointer) sized. The type `{integer}` can be printed by the compiler,
+  however it's not a valid type name.
 
-### Arbitraty-precision integers
+### Arbitrary-precision integers
 
 - **Haskell:** `Integer` type
 - **Elisp:** `bignump`, "bignums"
-- **Rust:** only available as a non-standard package `rug`, `rug::Integer`
+- **Rust:** no standard type. Available from packages `num-bigint`
+  (`num_bigint::BigInt`) and `rug` (`rug::Integer`).
 
 ### Single-precision floating-point numbers
 
@@ -55,7 +57,8 @@
 - **Elisp:** `'()` for lists, `[]` for arrays. Arrays are fixed size, with
   constant element access time. Arrays, lists and strings are generalized as
   "sequences".
-- **Rust:** arrays `[]` (fixed size) and vectors `std::Vec` (dynamic)
+- **Rust:** arrays `[]` (fixed size), vectors `std::vec::Vec` (dynamic),
+  and slices `&[T]` (borrowed views).
 
 ## 3.4 Tuple types
 
@@ -65,7 +68,8 @@
   However, for pairs, the "cons cell" representation is often used. Note that
   it can't be used for storing two lists because lists are also built from cons
   cells.
-- **Rust:** `()`
+- **Rust:** `(T1, T2, …)`; as in Haskell, the arity is part of the type. `()`
+  is the empty tuple ("unit").
 
 ## 3.6 Curried functions
 
@@ -110,21 +114,25 @@ add_m_2
 ```
 
 ```rust
->> fn add_m (a: u32, b: u32) -> u32 { a + b }
+>> fn add_m(a: u32, b: u32) -> u32 { a + b }
 >> add_m(2,3)
+5
+>> fn add_c(a: u32) -> impl Fn(u32) -> u32 { move |b| a + b }
+>> add_c(2)(3)
 5
 >> { let add_m_2 = |x| add_m(2,x); add_m_2(3) }
 5
 ```
 
-**Note:** Braces are needed for `evcxr` in order to avoid attempting capturing
-the closure as a value.
+**Note:** Braces are needed for `evcxr` when creating a lambda because it keeps
+top-level variables between commands. It can't persist a closure unless it's
+boxed.
 
 ## 3.7 Polymorphic types
 
 Since Haskell only allows using names starting with low case for variables,
-putting such a name into a context where type name is expected makes it a
-type variable—a polymorphic type.
+putting such a name into a context where type name is expected makes it a type
+variable—a polymorphic type.
 
 ```haskell
 λ> id :: a -> a ; id x = x
@@ -136,9 +144,9 @@ type variable—a polymorphic type.
 "hello"
 ```
 
-Elisp does not specify types, thus all functions parameters are polymorphic
-by default. It's the function's responsibility to check the actual type
-of each argument and raise an exception if the type is wrong.
+Elisp does not specify types, thus all functions parameters are polymorphic by
+default. It's the function's responsibility to check the actual type of each
+argument and raise an exception if the type is wrong.
 
 ```elisp
 (defun id (x) x)
@@ -172,16 +180,14 @@ inferred on the first application and can not be changed later:
 Rust allows type parameters for functions:
 
 ```rust
->> fn id<T>(x: &T) -> &T { x }
->> id(&0)
+>> fn id<T>(x: T) -> T { x }
+>> id(0)
 0
->> id(&[1,2,3])
+>> id([1,2,3])
 [1, 2, 3]
->> id(&"hello")
+>> id("hello")
 "hello"
 ```
-
-**Note:** we have to use a reference type in order to avoid making a copy.
 
 ## 3.8 Overloaded types
 
@@ -200,8 +206,8 @@ domain of a function.
 *** Error: No instance for (Num String) arising from a use of ‘flip’
 ```
 
-In Elisp, there are no types specified for parameters, hence overloading can only
-be achieved in the function implementation.
+In Elisp, there are no types specified for parameters, hence overloading can
+only be achieved in the function implementation.
 
 In Rust, "traits" are similar to classes in Haskell, and they are used for the
 same purpose. There is also a way to limit application of a function to certain
@@ -219,8 +225,8 @@ types, similar to the example.
 
 ### Equality types
 
-Class `Eq`. Defines operations `==` and `/=`. Not supported for functions.
-Float `NaN` is an instance of `Eq` but it is not equal to itself (by IEEE 754
+Class `Eq`. Defines operations `==` and `/=`. Not supported for functions. Float
+`NaN` is an instance of `Eq` but it is not equal to itself (by IEEE 754
 definition).
 
 ```haskell
@@ -242,7 +248,7 @@ True
 
 Elisp is more low level and contains several "equality" predicates. The
 predicate `eq` checks if two objects are the same object, while `equal` checks
-contents.  Note that `equal` returns `t` for `NaN`. There are also "numerical
+contents. Note that `equal` returns `t` for `NaN`. There are also "numerical
 comparison" functions `=` and `/=` (work only for numbers) and the predicate
 `eql` which works like `eq` but compares numbers both by type and value.
 
@@ -288,10 +294,10 @@ t
 nil
 ```
 
-In Rust, there is a trait `std::cmp::PartialEq` which defines a non-reflexive
-comparison class. Due to the rule for NaN comparison, floats belong to this
-class. The `Eq` class dervices from `PartialEq`, adding reflexivity requirement.
-Comparison operators are `==` and `!=`.
+In Rust, there is a trait `std::cmp::PartialEq` which defines a potentially
+non-reflexive comparison class. Due to the rule for NaN comparison, floats
+belong to this class. The `Eq` trait extends `PartialEq`, adding reflexivity
+requirement. Comparison operators are `==` and `!=`.
 
 ```rust
 >> false == false
@@ -312,8 +318,8 @@ true
 
 ### Ordered types
 
-The `Ord` class in Haskell derives from `Eq` and adds `6` operations:
-4 comparison and `min`, `max`.
+The `Ord` class in Haskell is a subclass of `Eq` (declared as `class Eq a => Ord
+a`) and adds `6` operations: 4 comparisons and `min`, `max`.
 
 ```haskell
 λ> False < True
@@ -330,6 +336,10 @@ True
 False
 ```
 
+**Note:** The actual `Ord` class also has a seventh method, `compare`, which
+returns `LT`, `EQ` or `GT` (the counterpart of Rust's `cmp`). A minimal instance
+only needs to define `compare` or `<=`; the rest have default definitions.
+
 In Elisp, the same operations are implemented for numbers. For strings, there
 are `string<`, `string-lessp` and `string-greaterp`. For lists, there does not
 seem to be a built-in comparison besides equality. Also not possible to compare
@@ -343,23 +353,27 @@ t
 ```
 
 Rust provides `PartialOrd` trait which defines the comparison operators. Note
-that since `PartialOrd` does not relate to `Eq`, it is not requred that
-`a <= a`. The trait `Ord` is defined as `Eq + PartialOrd`, and adds `max`,
-`min` and `clamp` functions.
+that since `PartialOrd` requires `PartialEq`, not `Eq`, it is not required that
+`a <= a`. The trait `Ord` is defined as `Eq + PartialOrd`, and adds `cmp`,
+`max`, `min` and `clamp` functions.
 
-Arrays of the same type and size can be compared. Vectors implement `PartialOrd`
-and can be compared by calling corresponding methods.
+Arrays of the same type and size can be compared. Vectors implement
+`PartialOrd`. Slices of different lengths can be compared too.
 
 ```rust
 >> false < true
 true
 >> std::cmp::min('a', 'b')
 'a'
+>> 'a'.min('b')
+'a'
 >> "elegant" < "elephant"
 true
 >> [1,2] < [1,3]
 true
->> vec![1,2,3].lt(&vec![1,2])
+>> vec![1,2,3] < vec![1,2]
+false
+>> [1,2,3][..] < [1,2][..]
 false
 >> ('a',2) < ('b',1)
 true
@@ -369,8 +383,8 @@ false
 
 ### Showable types
 
-The class `Show` defines a function `show` for converting a value into a
-string. The printed strings are inteded to be readable by the `read` function.
+The class `Show` defines a function `show` for converting a value into a string.
+The printed strings are intended to be readable by the `read` function.
 
 ```haskell
 λ> show False
@@ -407,25 +421,28 @@ forms.
 "\"hello\""
 ```
 
-In Rust, the trait is called `ToString` and the method is `to_string`.  These
-methods can not be applied directly to arrays and vectors, while tuples do not
-implement `to_string` at all.
+Rust also separates "user output" (trait `Display`, method `to_string`) from
+"debug output" (trait `Debug`, used via `{:?}`). `Debug` is the closest analog
+of `Show`; standard types implement it, and user types typically get it via
+`#[derive(Debug)]`.
 
 ```rust
->> false.to_string()
+>> format!("{:?}", false)
 "false"
->> 'a'.to_string()
-"a"
->> 123.to_string()
-"123"
->> "hello".to_string()
-"hello"
+>> format!("{:?}", 'a')
+"'a'"
+>> format!("{:?}", [1,2,3])
+"[1, 2, 3]"
+>> format!("{:?}", ('a', false))
+"('a', false)"
+>> format!("{:?}", "hello")
+"\"hello\""
 ```
 
 ### Readable types
 
 In Haskell, the intended type needs to be specified. All values rendered into a
-string can be read back.
+string using `show` can be read back using `read`.
 
 ```haskell
 λ> read "False" :: Bool
@@ -464,8 +481,10 @@ to start the next read.
 ("hello" . 7)
 ```
 
-Rust classes provide `parse` function which returns an instance of `Err`
-containing both the result and the parsed value in case of success.
+In Rust, the `str` type provides `parse` function that works for any type
+implementing the `FromStr` trait. It returns `Result<T, E>`: `Ok(value)` on
+success, `Err(error)` on failure. Note that `parse` can't read back what `Debug`
+prints.
 
 ```rust
 >> "false".parse::<bool>().unwrap()
@@ -474,14 +493,16 @@ false
 'a'
 >> "123".parse::<u32>().unwrap()
 123
+>> "[1,2,3]".parse::<Vec<i32>>()
+[E0277] Error: the trait bound `Vec<i32>: FromStr` is not satisfied
 >> "hello".parse::<String>().unwrap()
 "hello"
 ```
 
 ### Numeric types
 
-In Haskell, the `Num` class provides `3` arithmetic operations (no division),
-as well as `negate`, `abs`, and `signum` functions.
+In Haskell, the `Num` class provides `3` arithmetic operations (no division), as
+well as `negate`, `abs`, and `signum` functions.
 
 ```haskell
 λ> 1+2
@@ -520,12 +541,14 @@ Elisp lacks built-in `signum` function.
 
 Rust defines separate traits for each arithmetic operation that allow defining
 them for all needed types. Operations between instances of different types must
-be explicitly defined (for example, adding duration value to time).  For numeric
+be explicitly defined (for example, adding duration value to time). For numeric
 types, there are no implementations of operations for mixed types, and all
-operands must be be explicitly coerced.
+operands must be explicitly converted.
 
 ```rust
 >> 1+2
+3
+>> std::ops::Add::add(1, 2)
 3
 >> 1.0+2.0
 3.0
@@ -533,15 +556,18 @@ operands must be be explicitly coerced.
 3.0
 >> -3.0
 -3.0
->> (-3.0_f64).abs()
-3.0
->> (-3.0_f64).signum()
--1.0
+>> (-3_i32).abs()
+3
+>> (-3_i32).signum()
+-1
+>> -3.0_f64.abs()        // parsed as -(3.0.abs())
+-3.0
 ```
 
 ### Integral types
 
-The class `Integral` is a subclass of `Num` and provides `div` and `mod` methods.
+The class `Integral` is a subclass of `Num` and provides `div` and `mod`
+methods.
 
 ```haskell
 λ> 7 `div` 2
@@ -573,12 +599,24 @@ working with negative arguments:
 1
 ```
 
+In Rust, the equivalents of Haskell's `div`/`mod` for a positive divisor are
+`div_euclid`/`rem_euclid`:
+
 ```rust
 >> 7 / 2
 3
 >> 7 % 2
 1
+>> (-7_i32) % 2
+-1
+>> (-7_i32).rem_euclid(2)
+1
+>> (-7_i32).div_euclid(2)
+-4
 ```
+
+**Note:** `rem_euclid` is never negative, while Haskell's `mod` takes the sign
+of the divisor, so they differ when the divisor is negative.
 
 ### Fractional types
 
@@ -615,6 +653,8 @@ Rust defines `recip` method for float types.
 ```rust
 >> 7.0 / 2.0
 3.5
->> (2.0_f64).recip()
+>> 7 / 2
+3
+>> 2.0_f64.recip()
 0.5
 ```
