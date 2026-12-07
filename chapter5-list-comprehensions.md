@@ -47,7 +47,7 @@ Elisp lacks a built-in function for emitting a cartesian product. We can emulate
 it by nested application of list iteration. However, another issue is that in
 Lisp "efficient" addition of an element to the list (without copying the list)
 is only possible to the head of the list—this is called "consing on the
-list"—thus, the resulting list contans added elements in the reverse order.
+list"—thus, the resulting list contains added elements in the reverse order.
 
 Note that there is `generator.el` package intended to help with defining
 generator functions. However, a generator function just emits value by value,
@@ -101,12 +101,13 @@ using `generator` is not very convenient or readable, we will just use
 (1 1 2 2 3 3)
 ```
 
-**Note 1:** The macro `seq-let` is used for destructuring binding, similar to
-`pcase`.
+**Notes:**
 
-**Note 2:** When the length of the output list is the same as the length of the
-input list, it is more practical to use `seq-map` which builds the result by
-applying the provided function to each element of the input sequence.
+1. The macro `seq-let` is used for destructuring binding, similar to `pcase`.
+
+2. When the length of the output list is the same as the length of the input
+   list, it is more practical to use `seq-map` which builds the result by
+   applying the provided function to each element of the input sequence.
 
 ```elisp
 (require 'dash)
@@ -124,12 +125,13 @@ applying the provided function to each element of the input sequence.
 ```
 
 For cartesian products, we need to use crate `itertools`. In `evcxr`, this crate
-must first be declared as an extern, and then imported into the namespace:
+must first be added as a dependency, and then its `Itertools` trait must be
+imported into the namespace:
 
 ```rust
->> extern crate itertools;
-   Compiling either v1.13.0
-   Compiling itertools v0.14.0
+>> :dep itertools
+   Compiling either v1.19.0
+   Compiling itertools v0.15.0
 >> use itertools::Itertools;
 ```
 
@@ -140,26 +142,40 @@ Then we can use it for iterators:
 [(1, 4), (1, 5), (2, 4), (2, 5), (3, 4), (3, 5)]
 >> [4,5].iter().cartesian_product([1,2,3]).map(|(x,y)| (y,x)).collect::<Vec<_>>()
 [(1, 4), (2, 4), (3, 4), (1, 5), (2, 5), (3, 5)]
->> (1..=3).map(move |x| (x..=3).map(move |y| (x,y))).flatten().collect::<Vec<_>>()
+>> (1..=3).flat_map(|x| (x..=3).map(move |y| (x,y))).collect::<Vec<_>>()
 [(1, 1), (1, 2), (1, 3), (2, 2), (2, 3), (3, 3)]
 ```
 
-after writing the last comprehension, I have realized that we could use the
+After writing the last comprehension, I have realized that we could use the
 same approach for generating the cartesian product:
 
 ```rust
->> [1,2,3].iter().map(move |x| [4,5].iter().map(move |y| (x,y))).flatten().collect::<Vec<_>>()
+>> [1,2,3].into_iter().flat_map(|x| [4,5].into_iter().map(move |y| (x,y))).collect::<Vec<_>>()
 [(1, 4), (1, 5), (2, 4), (2, 5), (3, 4), (3, 5)]
 ```
 
-In fact, `flatten` implements the `concat` function we had to write.
+In fact, `flatten` (as part of `flat_map`) implements the `concat` function we
+had to write.
+
+**Note:** `flat_map(f)` is a shorthand for `map(f).flatten()` (Haskell's
+`concatMap`). Each extra generator becomes one more nested `flat_map`, with a
+plain `map` for the innermost one.
 
 ```rust
->> fn firsts(ps: &[(i32,i32)]) -> Vec<i32> { ps.into_iter().map(|(x,y)| *x).collect() }
+>> (1..=3).map(|x| vec![x; x]).collect::<Vec<_>>()
+[[1], [2, 2], [3, 3, 3]]
+>> (1..=3).map(|x| vec![x; x]).flatten().collect::<Vec<_>>()
+[1, 2, 2, 3, 3, 3]
+>> (1..=3).flat_map(|x| vec![x; x]).collect::<Vec<_>>()
+[1, 2, 2, 3, 3, 3]
+```
+
+```rust
+>> fn firsts<A: Copy, B>(ps: &[(A, B)]) -> Vec<A> { ps.iter().map(|&(x, _)| x).collect() }
 >> firsts(&[(1, 4), (1, 5), (2, 4), (2, 5), (3, 4), (3, 5)])
 [1, 1, 2, 2, 3, 3]
 
->> fn map_length(xs: &[i32]) -> usize { xs.into_iter().map(|_| 1usize).sum() }
+>> fn map_length(xs: &[i32]) -> usize { xs.iter().map(|_| 1usize).sum() }
 >> map_length(&[1,2,3,4,5])
 5
 >> map_length(&[])
@@ -240,26 +256,18 @@ false
 >> prime(7)
 true
 
->> fn primes(n: i32) -> Vec<i32> { (2..=n).filter(|x| prime(*x)).collect() }
+>> fn primes(n: i32) -> Vec<i32> { (2..=n).filter(|&x| prime(x)).collect() }
 >> primes(40)
 [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37]
 ```
 
-**Note:** In order to be able to pass `prime` directly to `filter`, it must
-take a reference. The same functions could be defined as follows:
+**Note:** `filter` passes each element by reference; the `|&x|` pattern unpacks
+it, so `prime` can take a plain `i32`. The same applies to `factors` in
+`perfects` in **5.7**.
 
 ```rust
->> fn factors(n: &i32) -> Vec<i32> { let m = *n; (1..=m).filter(|x| m % x == 0).collect() }
->> factors(&15)
-[1, 3, 5, 15]
->> fn prime(n: &i32) -> bool { factors(n) == [1,*n] }
->> prime(&15)
-false
->> fn primes(n: &i32) -> Vec<i32> { let m=*n; (2..=m).filter(prime).collect() }
->> primes(&40)
-[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37]
->> fn find_all_in_map(k: char, t: &[(char, i32)]) -> Vec<i32> { let (els, vals): (Vec<_>, Vec<_>) = t.iter().filter(|(e,v)| k == *e).cloned().unzip(); vals }
->> find_all_in_map('b', &[('a', 1),('b',2),('c',3),('b',4)])
+>> fn find<K: PartialEq, V: Copy>(k: K, t: &[(K, V)]) -> Vec<V> { t.iter().filter_map(|(k2, v)| (*k2 == k).then_some(*v)).collect() }
+>> find('b', &[('a', 1),('b',2),('c',3),('b',4)])
 [2, 4]
 ```
 
@@ -358,37 +366,43 @@ to its Haskell prototype.
 >> ['a','b','c'].iter().zip([1,2,3,4].iter()).collect::<Vec<_>>()
 [('a', 1), ('b', 2), ('c', 3)]
 
->> fn pairs(xs: &[i32]) -> Vec<(&i32,&i32)> { let mut xs1 = xs.iter(); xs1.next(); xs.iter().zip(xs1).collect::<Vec<_>>() }
+>> fn pairs<T>(xs: &[T]) -> Vec<(&T, &T)> { xs.iter().zip(xs.iter().skip(1)).collect() }
 >> pairs(&[1,2,3,4])
 [(1, 2), (2, 3), (3, 4)]
 
->> fn sorted(xs: &[i32]) -> bool { pairs(xs).iter().all(|&(x,y)| x<=y) }
+>> fn sorted<T: PartialOrd>(xs: &[T]) -> bool { pairs(xs).iter().all(|(x, y)| x <= y) }
 >> sorted(&[1,2,3,4])
 true
 >> sorted(&[1,3,2,4])
 false
 ```
 
-**Note:** Once again, this is not a lazy implementation because `pairs` produces
-all the pairs. There is `is_sorted_by` method which implements iterative
-comparison, and `is_sorted` which uses standard `<=` comparator.
+**Notes:**
+
+1.  `pairs` is not a lazy implementation due to `collect()` at the end.
+2.  `xs.iter().skip(1)` plays the role of `tail xs`. Unlike `&xs[1..]`, it
+    doesn't panic on an empty slice; it just gives nothing. That's why the empty
+    case returns `[]`.
+3.  `zip` stops at the shorter sequence, so the last element is never paired
+    with anything, just like in Haskell.
+4.  There is `is_sorted_by` method which implements iterative comparison, and
+    `is_sorted` which uses standard `<=` comparator.
 
 ```rust
->> [1,2,3,4].iter().is_sorted()
+>> [1,2,3,4].is_sorted()
 true
->> [1,3,2,4].iter().is_sorted()
+>> [1,3,2,4].is_sorted()
 false
 
->> fn positions(x: i32, xs: &[i32]) -> Vec<usize> { let (idxs, elts): (Vec<_>, Vec<_>) = (0_usize..).zip(xs.iter()).filter(|(i,e)| *e == &x).unzip::<usize, &i32, Vec<usize>, Vec<&i32>>(); idxs }
+>> fn positions<T: PartialEq>(x: T, xs: &[T]) -> Vec<usize> { xs.iter().zip(0..).filter(|&(e, _)| *e == x).map(|(_, i)| i).collect() }
 >> positions(2, &[1,2,1,2])
 [1, 3]
 ```
 
-**Note:** "Zipping" onto open intervals works, but not vice versa. There is a
-standard method `enumerate` which does a similar thing.
+**Note:** There is a standard method `enumerate` which does a similar thing.
 
 ```rust
->> fn positions_enum(x: i32, xs: &[i32]) -> Vec<usize> { let (idxs, elts): (Vec<_>, Vec<_>) = xs.iter().enumerate().filter(|(i,e)| *e == &x).unzip::<usize, &i32, Vec<usize>, Vec<&i32>>(); idxs }
+>> fn positions_enum<T: PartialEq>(x: T, xs: &[T]) -> Vec<usize> { xs.iter().enumerate().filter(|&(_, e)| *e == x).map(|(i, _)| i).collect() }
 >> positions_enum(2, &[1,2,1,2])
 [1, 3]
 ```
@@ -441,10 +455,11 @@ count x xs = length [x' | x' <- xs, x == x']
 ```
 
 Rust does not support string indexing in the "classic" way. That's because
-strings use UTF-8 where each Unicode character can take arbitrary number of
-bytes. This makes the complexity of the character indexing function to be
-linear. So instead, Rust forces the user to choose the desired string access
-mode by calling one of `as_...` functions which returns an iterator.
+strings use UTF-8 where each Unicode character can take `1` to `4` bytes. This
+makes the complexity of the character indexing function to be linear. So
+instead, Rust forces the user to choose the desired string access mode either by
+calling `as_bytes()`, which returns a byte slice, or by calling `chars()`,
+`bytes()` and `char_indices()` which return iterators.
 
 ```rust
 >> "abcde".chars().nth(2)
@@ -453,13 +468,13 @@ Some('c')
 "abc"
 >> "abcde".chars().count()
 5
->> "abc".chars().zip((1..=4)).collect::<Vec<_>>()
+>> "abc".chars().zip(1..=4).collect::<Vec<_>>()
 [('a', 1), ('b', 2), ('c', 3)]
->> fn lowers(xs: &str) -> usize { xs.chars().filter(|x| x >= &'a' && x <= &'z').count() }
+>> fn lowers(xs: &str) -> usize { xs.chars().filter(|c| c.is_ascii_lowercase()).count() }
 >> lowers("Haskell")
 6
->> fn count(x: &char, xs: &str) -> usize { xs.chars().filter(|c| c == x).count() }
->> count(&'s', "Mississippi")
+>> fn count(x: char, xs: &str) -> usize { xs.chars().filter(|&c| c == x).count() }
+>> count('s', "Mississippi")
 4
 ```
 
@@ -619,11 +634,12 @@ t
 ```rust
 >> fn let2int(c: char) -> i32 { (c as i32) - ('a' as i32) }
 >> let2int('a')
->> fn int2let(n: i32) -> char { match char::from_u32(('a' as i32 + n) as u32) { None => '?', Some(c) => c } }
+0
+>> fn int2let(n: i32) -> char { char::from_u32(('a' as i32 + n) as u32).unwrap() }
 >> int2let(0)
 'a'
 
->> fn shift(n: i32, c: char) -> char { if c.is_lowercase() { int2let((let2int(c) + n).rem_euclid(26)) } else { c } }
+>> fn shift(n: i32, c: char) -> char { if c.is_ascii_lowercase() { int2let((let2int(c) + n).rem_euclid(26)) } else { c } }
 >> shift(3, 'a')
 'd'
 >> shift(3, 'z')
@@ -639,35 +655,61 @@ t
 >> encode(-3, "kdvnhoo li ixq")
 "haskell if fun"
 
->> let table = [8.1, 1.5, 2.8, 4.2, 12.7, 2.2, 2.0, 6.1, 7.0, 0.2, 0.8, 4.0, 2.4, 6.7, 7.5, 1.9, 0.1, 6.0, 6.3, 9.0, 2.8, 1.0, 2.4, 0.2, 2.0, 0.1];
+>> const TABLE: [f64; 26] = [8.1, 1.5, 2.8, 4.2, 12.7, 2.2, 2.0, 6.1, 7.0, 0.2, 0.8, 4.0, 2.4, 6.7, 7.5, 1.9, 0.1, 6.0, 6.3, 9.0, 2.8, 1.0, 2.4, 0.2, 2.0, 0.1];
 
 >> fn percent(n: i32, m: i32) -> f64 { (n as f64 / m as f64) * 100.0 }
 >> percent(5, 15)
 33.33333333333333
 
->> fn freqs(xs: &str) -> Vec<f64> { let n = lowers(xs); ('a'..='z').map(|x| percent(count(&x,xs) as i32, n as i32)).collect() }
+>> fn freqs(xs: &str) -> Vec<f64> { let n = lowers(xs); ('a'..='z').map(|x| percent(count(x, xs) as i32, n as i32)).collect() }
 >> freqs("abbcccddddeeeee")
 [6.666666666666667, 13.333333333333334, 20.0, 26.666666666666668, 33.33333333333333, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
->> fn chisqr(os: &[f64], es: &[f64]) -> f64 { os.iter().zip(es).map(|(o, e)| ((o-e).powf(2.0))/e).sum() }
+>> fn chisqr(os: &[f64], es: &[f64]) -> f64 { os.iter().zip(es).map(|(o, e)| ((o-e).powi(2))/e).sum() }
 >> chisqr(&[1.0, 2.0, 3.0],&[3.0, 2.0, 1.0])
 5.333333333333333
 >> chisqr(&[1.0, 2.0, 3.0],&[2.0, 3.0, 1.0])
 4.833333333333333
+```
 
->> fn crack(xs: &str, table: &[f64]) -> String { let mut ftable = freqs(xs); let mut chitab: Vec<f64> = Vec::with_capacity(26); for n in 0..=25 { chitab.push(chisqr(&ftable, table)); ftable.rotate_left(1); }; let minchi = chitab.iter().fold(f64::INFINITY, |a, &b| a.min(b)); let factor = chitab.iter().position(|&x| x==minchi).unwrap(); encode(-(factor as i32), xs) }
->> crack("kdvnhoo lv ixq", &table)
+Helper function that mirrors Haskell's `drop n xs ++ take n xs`, using `concat`
+from **Chapter 2**.
+
+```rust
+>> fn rotate<T: Clone>(n: usize, xs: &[T]) -> Vec<T> { [&xs[n..], &xs[..n]].concat() }
+>> rotate(3, &[1,2,3,4,5])
+[4, 5, 1, 2, 3]
+
+>> fn crack(xs: &str) -> String { let table_ = freqs(xs); let factor = (0..26).map(|n| (n, chisqr(&rotate(n, &table_), &TABLE))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0; encode(-(factor as i32), xs) }
+>> crack("kdvnhoo lv ixq")
 "haskell is fun"
->> crack("vscd mywzboroxcsyxc kbo ecopev", &table)
+>> crack("vscd mywzboroxcsyxc kbo ecopev")
 "list comprehensions are useful"
->> crack(&encode(3, "haskell"), &table)
+>> crack(&encode(3, "haskell"))
 "piasmtt"
->> crack(&encode(3, "boxing wizards jump quickly"), &table)
+>> crack(&encode(3, "boxing wizards jump quickly"))
 "wjsdib rduvmyn ephk lpdxfgt"
 ```
 
-**Note:** We need to pass `table` to `crack` because for some reason in `evcxr`
-functions do not have access to the global context.
+**Notes:**
+
+1.  `TABLE` is defined as a `const` because a Rust function can't access local
+    variables—only closures can capture them. In `evcxr`, a top-level `let`
+    creates a local variable, while `const` (and `static`) items are visible
+    from functions. By convention, constant names are uppercase.
+2.  `(0..26).map(|n| (n, chisqr(...)))` lazily pairs each shift `n` with its
+    chi-square value. That's the Haskell `chitab` with the index attached, so no
+    separate `positions` step is needed.
+3.  `min_by(|a, b| a.1.total_cmp(&b.1))` finds the pair with the smallest
+    chi-square. The comparison has to be spelled out because `f64` only
+    implements `PartialOrd` (because of NaN), so `.min()` and `.min_by_key()`
+    don't work on floats. `total_cmp` defines a total order on `f64`.
+4.  If several pairs tie for the minimum, `min_by` returns the first one. That
+    matches Haskell's `head (positions (minimum chitab) chitab)`.
+5.  `.unwrap().0` takes the index from the winning pair. The `unwrap` can't fail
+    here because `0..26` is never empty.
+6.  `table_` stands for Haskell's `table'`, since Rust identifiers can't contain
+    `'`.
 
 ## 5.7 Exercises
 
@@ -789,34 +831,33 @@ scalarproduct xs ys = sum [x*y | (x,y) <- zip xs ys]
 ```rust
 >> (1i32..=100).map(|x| x.pow(2)).sum::<i32>()
 338350
+```
 
->> fn grid(m: i32, n: i32) -> Vec<(i32,i32)> { (0..=m).map(move |x| (0..=n).map(move |y| (x,y))).flatten().collect::<Vec<(i32,i32)>>() }
+```rust
+>> fn grid(m: i32, n: i32) -> Vec<(i32,i32)> { (0..=m).flat_map(|x| (0..=n).map(move |y| (x,y))).collect() }
 >> grid(1,2)
 [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)]
 
->> fn square(n: i32) -> Vec<(i32,i32)> { grid(n, n).into_iter().filter(|(x,y)| x != y).collect::<Vec<(i32,i32)>>() }
+>> fn square(n: i32) -> Vec<(i32,i32)> { grid(n, n).into_iter().filter(|(x,y)| x != y).collect() }
 >> square(2)
 [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)]
 
->> fn replicate<T:Copy>(n: i32, x: T) -> Vec<T> { (1..=n).map(|_| x).collect::<Vec<T>>() }
+>> fn replicate<T: Clone>(n: usize, x: T) -> Vec<T> { vec![x; n] }
 >> replicate(3, true)
 [true, true, true]
 
->> fn pyths(n: i32) -> Vec<(i32,i32,i32)> { (1..=n).map(move |x| (1..=n).map(move |y| (x,y))).flatten().map(|(x,y)| (1..=n).map(move |z| (x,y,z))).flatten().filter(|(x,y,z)| x*x+y*y==z*z).collect::<Vec<(i32,i32,i32)>>() }
+>> fn pyths(n: i32) -> Vec<(i32,i32,i32)> { (1..=n).flat_map(|x| (1..=n).flat_map(move |y| (1..=n).map(move |z| (x,y,z)))).filter(|&(x,y,z)| x*x+y*y==z*z).collect() }
 >> pyths(10)
 [(3, 4, 5), (4, 3, 5), (6, 8, 10), (8, 6, 10)]
 ```
 
-**Note:** `flatten` can only remove one level of indirection, thus it
-is impossible to nest `3` generators.
-
 ```rust
->> fn perfects(n: i32) -> Vec<i32> { (1..=n).filter(|m| factors(m).iter().sum::<i32>() == 2*m).collect::<Vec<i32>>() }
+>> fn perfects(n: i32) -> Vec<i32> { (1..=n).filter(|&m| factors(m).iter().sum::<i32>() == 2*m).collect() }
 >> perfects(500)
 [6, 28, 496]
 
->> fn positions_find<T: PartialEq>(x: &T, xs: &[T]) -> Vec<usize> { xs.iter().zip(0..).filter_map(|(e, i)| if e == x { Some(i) } else { None }).collect() }
->> positions_find(&false, &[true, false, true, false])
+>> fn positions_find<T: PartialEq + Copy>(x: T, xs: &[T]) -> Vec<usize> { find(x, &xs.iter().copied().zip(0..).collect::<Vec<_>>()) }
+>> positions_find(false, &[true, false, true, false])
 [1, 3]
 
 >> fn scalarproduct(xs: &[i32], ys: &[i32]) -> i32 { xs.iter().zip(ys.iter()).map(|(x,y)| x*y).sum() }
