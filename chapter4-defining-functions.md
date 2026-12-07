@@ -56,11 +56,14 @@ false
 >> even(4)
 true
 
->> fn splitAt(n: usize, xs: &[i32]) -> (&[i32], &[i32]) { (&xs[0..n],&xs[n..]) }
->> splitAt(3, &[1,2,3,4,5])
+>> fn split_at<T>(n: usize, xs: &[T]) -> (&[T], &[T]) { (&xs[..n], &xs[n..]) }
+>> split_at(3, &[1,2,3,4,5])
+([1, 2, 3], [4, 5])
+>> fn split_at_2<T>(n: usize, xs: &[T]) -> (&[T], &[T]) { xs.split_at(n) }
+>> split_at_2(3, &[1,2,3,4,5])
 ([1, 2, 3], [4, 5])
 
->> fn recip(n: f64) -> f64 { 1.0_f64 / n }
+>> fn recip(n: f64) -> f64 { 1.0 / n }
 >> recip(2.0)
 0.5
 ```
@@ -107,11 +110,12 @@ implementations which use guards.
 1
 ```
 
-**Note 1:** In Lisp tradition, an alternative implementation uses `/` as a
-delimiter for the variant name.
+**Notes:**
 
-**Note 2:** To negate a variable, need to write `(- n)` because `-n` is
-interpreted as a variable name.
+1.  In Lisp tradition, an alternative implementation uses `/` as a delimiter for
+    the variant name.
+2.  To negate a variable, need to write `(- n)` because `-n` is interpreted as a
+    variable name.
 
 ```rust
 >> fn abs_if(n: i32) -> i32 { if n >= 0 { n } else { -n } }
@@ -120,11 +124,11 @@ interpreted as a variable name.
 >> abs_if(3)
 3
 
->> fn signum_if(n: i32) -> i32 { if n < 0 { -1 } else if n == 0 { 0 } else { -1 } }
+>> fn signum_if(n: i32) -> i32 { if n < 0 { -1 } else if n == 0 { 0 } else { 1 } }
 >> signum_if(-5)
 -1
 >> signum_if(3)
--1
+1
 ```
 
 ## 4.3 Guarded equations
@@ -172,17 +176,17 @@ signum_grd n | n < 0     = -1
 ```
 
 ```rust
->> fn abs_match(n: i32) -> i32 { match n { 0.. => n, _ => -n } }
->> abs_match(-5)
+>> fn abs_grd(n: i32) -> i32 { match n { n if n >= 0 => n, _ => -n } }
+>> abs_grd(-5)
 5
->> abs_match(3)
+>> abs_grd(3)
 3
->> fn signum_match(n: i32) -> i32 { match n { ..0 => -1, 0 => 0, _ => 1 } }
->> signum_match(-5)
+>> fn signum_grd(n: i32) -> i32 { match n { n if n < 0 => -1, 0 => 0, _ => 1 } }
+>> signum_grd(-5)
 -1
->> signum_match(3)
+>> signum_grd(3)
 1
->> signum_match(0)
+>> signum_grd(0)
 0
 ```
 
@@ -296,10 +300,10 @@ snd (_,y) = y
 ```
 
 ```rust
->> fn fst(p: (i32, i32)) -> i32 { match p { (x,_) => x } }
+>> fn fst<A, B>((x, _): (A, B)) -> A { x }
 >> fst((1,2))
 1
->> fn snd(p: (i32, i32)) -> i32 { match p { (_,y) => y } }
+>> fn snd<A, B>((_, y): (A, B)) -> B { y }
 >> snd((1,2))
 2
 ```
@@ -350,7 +354,7 @@ nil
 >> fn head_match<T>(l: &[T]) -> &T { match l { [x, ..] => x, [] => panic!() } }
 >> head_match(&[1, 2, 3])
 1
->> fn tail_match<T>(l: &[T]) -> &[T] { match l { [_, xs @ ..] => xs, [] => &[] } }
+>> fn tail_match<T>(l: &[T]) -> &[T] { match l { [_, xs @ ..] => xs, [] => panic!() } }
 >> tail_match(&[1,2,3])
 [2, 3]
 >> tail_match(&[1,2])
@@ -359,8 +363,8 @@ nil
 []
 ```
 
-**Note:** Rust requires defining the arm for handling an empty list in the
-`head` function.
+**Note:** Rust requires a `match` to cover every case; this is why we defined
+the arm for handling an empty list in both functions.
 
 ## 4.5 Lambda expressions
 
@@ -405,11 +409,11 @@ odds_l n = map (\x -> x*2 + 1) [0..n-1]
 ```
 
 ```rust
->> { let add_l = move |x| {move |y| x+y}; add_l(2)(3) }
+>> { let add_l = |x| move |y| x + y; add_l(2)(3) }
 5
->> { let const_l = move |x| {move |_| x}; const_l(2)(3) }
+>> { let const_l = |x| move |_| x; const_l(2)(3) }
 2
->> fn odds_l(n: i32) -> Vec<i32> { (0..n).map(|x| {x*2+1}).collect() }
+>> fn odds_l(n: i32) -> Vec<i32> { (0..n).map(|x| x * 2 + 1).collect() }
 >> odds_l(5)
 [1, 3, 5, 7, 9]
 ```
@@ -435,10 +439,12 @@ sum = foldl (+) 0
 ```
 
 ```rust
->> fn sum(l: &[i32]) -> i32 { l.iter().fold(0, |acc, x| acc + x) }
+>> fn sum(l: &[i32]) -> i32 { l.iter().fold(0, std::ops::Add::add) }
 >> sum(&[1,2,3,4,5])
 15
 ```
+
+**Note:** The canonical implementation is `l.iter().sum()`, as shown in **2.3**.
 
 ## 4.8 Exercises
 
@@ -573,50 +579,45 @@ nil
 ```
 
 ```rust
->> fn halve(xs: &[i32]) -> (&[i32],&[i32]) { splitAt(xs.len() / 2, xs) }
+>> fn halve<T>(xs: &[T]) -> (&[T], &[T]) { split_at(xs.len() / 2, xs) }
 >> halve(&[1,2,3,4,5,6])
 ([1, 2, 3], [4, 5, 6])
->> halve(&[1,2,3,4,5])
+>> fn halve_2<T>(xs: &[T]) -> (&[T], &[T]) { xs.split_at(xs.len() / 2) }
+>> halve_2(&[1,2,3,4,5])
 ([1, 2], [3, 4, 5])
->> fn third_a(xs: &[i32]) -> i32 { *head_match(tail_match(tail_match(xs))) }
+>> fn third_a<T>(xs: &[T]) -> &T { head_match(tail_match(tail_match(xs))) }
 >> third_a(&[1,2,3,4,5])
 3
->> fn third_b(xs: &[i32]) -> i32 { xs[2] }
+>> fn third_b<T>(xs: &[T]) -> &T { &xs[2] }
 >> third_b(&[1,2,3,4,5])
 3
->> fn third_c(xs: &[i32]) -> i32 { match xs { [_, _, x, ..] => *x, _ => panic!() } }
+>> fn third_c<T>(xs: &[T]) -> &T { let [_, _, x, ..] = xs else { panic!() }; x }
 >> third_c(&[1,2,3,4,5])
 3
 ```
 
-**Note 1:** Since the function takes a reference, in order to return a value we
-need to dereference the borrow.
-
-**Note 2:** For `third_c` we need to define what happens with lists that has less than
-`3` elements. The shortest solution is to use a wildcard.
+**Note:** returning `&T` works for any type, while returning `T` from a borrowed
+slice requires `T: Copy`.
 
 ```rust
->> fn safetail_a(xs: &[i32]) -> &[i32] { if xs.len() == 0 { xs } else { tail_match(xs) } }
+>> fn safetail_a<T>(xs: &[T]) -> &[T] { if xs.is_empty() { xs } else { tail_match(xs) } }
 >> safetail_a(&[1,2,3])
 [2, 3]
->> safetail_a(&[])
+>> safetail_a(&[] as &[i32])
 []
 ```
 
-**Note 1:** The `tail_match` was already defined in a "safe" way, however in
-general `tail` can panic for an empty list.
-
-**Note 2:** Since we express both "guarded equations" and "patter matching" in
+**Note:** Since we express both "guarded equations" and "pattern matching" in
 Rust via the `match` expressions, both `safetail_b` and `safetail_c` would look
 almost exactly as `tail_match`, so they are not defined.
 
 ```rust
->> fn luhnDouble(n: i32) -> i32 { if 2*n > 9 { 2*n-9 } else { 2*n } }
->> luhnDouble(3)
+>> fn luhn_double(n: i32) -> i32 { if 2*n > 9 { 2*n-9 } else { 2*n } }
+>> luhn_double(3)
 6
->> luhnDouble(6)
+>> luhn_double(6)
 3
->> fn luhn(a: i32, b: i32, c: i32, d: i32) -> bool { (luhnDouble(a) + b + luhnDouble(c) + d) % 10 == 0 }
+>> fn luhn(a: i32, b: i32, c: i32, d: i32) -> bool { (luhn_double(a) + b + luhn_double(c) + d) % 10 == 0 }
 >> luhn(1,7,8,4)
 true
 >> luhn(4,7,8,3)
