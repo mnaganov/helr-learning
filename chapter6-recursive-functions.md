@@ -36,6 +36,8 @@ fac n = n * fac(n-1)
 3628800
 ```
 
+**Note:** Don't forget that Rust does not guarantee tail recursion elimination.
+
 ## 6.2 Recursion on lists
 
 `chapter6-functions.hs`
@@ -134,16 +136,16 @@ second parameter which initially must be an empty list.
 >> lngth(&[1,2,3,4])
 4
 
->> fn reverse<T: Clone>(l: Vec<T>) -> Vec<T> { if l.is_empty() { l } else { let mut v = l.to_vec(); let mut xs = reverse::<T>(v.split_off(1)); xs.extend(v); xs } }
->> reverse(vec![1,2,3])
+>> fn reverse<T: Clone>(l: &[T]) -> Vec<T> { match l { [] => vec![], [x, xs @ ..] => [reverse(xs), vec![x.clone()]].concat() } }
+>> reverse(&[1,2,3])
 [3, 2, 1]
 
->> fn insert(x: i32, l: Vec<i32>) -> Vec<i32> { let mut r = vec![x]; if l.is_empty() { r } else {let mut y = l.to_vec(); let ys = y.split_off(1); if x <= y[0] { r.extend(y); r.extend(ys); r } else { y.extend(insert(x, ys)); y } } }
->> insert(3, vec![1,2,4,5])
+>> fn insert<T: Ord + Clone>(x: T, l: &[T]) -> Vec<T> { match l { [] => vec![x], [y, ..] if x <= *y => [vec![x], l.to_vec()].concat(), [y, ys @ ..] => [vec![y.clone()], insert(x, ys)].concat() } }
+>> insert(3, &[1,2,4,5])
 [1, 2, 3, 4, 5]
 
->> fn isort(l: Vec<i32>) -> Vec<i32> { if l.is_empty() { l } else { let mut x = l.to_vec(); let xs = x.split_off(1); insert(x[0], isort(xs)) } }
->> isort(vec![3,2,1,4])
+>> fn isort<T: Ord + Clone>(l: &[T]) -> Vec<T> { match l { [] => vec![], [x, xs @ ..] => insert(x.clone(), &isort(xs)) } }
+>> isort(&[3,2,1,4])
 [1, 2, 3, 4]
 ```
 
@@ -185,7 +187,10 @@ drp n (_:xs) = drp (n-1) xs
 ```
 
 ```rust
->> fn drp<T>(n: i32, l: &[T]) -> &[T] { match (n, l) { (0, _) => l, (_, []) => &[], (n,[_, xs@..]) => drp(n-1, xs) } }
+>> fn zp<A: Clone, B: Clone>(xs: &[A], ys: &[B]) -> Vec<(A, B)> { match (xs, ys) { ([], _) | (_, []) => vec![], ([x, xs @ ..], [y, ys @ ..]) => [vec![(x.clone(), y.clone())], zp(xs, ys)].concat() } }
+>> zp(&['a','b','c'], &[1,2,3,4])
+[('a', 1), ('b', 2), ('c', 3)]
+>> fn drp<T>(n: i32, l: &[T]) -> &[T] { match (n, l) { (0, _) => l, (_, []) => &[], (n, [_, xs @ ..]) => drp(n-1, xs) } }
 >> drp(3, &['a','b','c','d']).iter().collect::<String>()
 "d"
 ```
@@ -234,11 +239,11 @@ qsort (x:xs) = qsort smaller ++ [x] ++ qsort larger
 ```
 
 ```rust
->> fn fib(n: i32) -> i32 { if (n == 0 || n == 1) { n } else { fib(n-2) + fib(n-1) } }
+>> fn fib(n: i32) -> i32 { match n { 0 | 1 => n, _ => fib(n-2) + fib(n-1) } }
 >> fib(10)
 55
 
->> fn qsort<T: Ord + Clone>(xs: &[T]) -> Vec<T> { if xs.is_empty() { vec![] } else { let x = &xs[0]; let (smaller, larger): (Vec<T>, Vec<T>) = xs[1..].iter().cloned().partition(|a| a <= x); let mut out = qsort(&smaller); out.push(x.clone()); out.extend(qsort(&larger)); out } }
+>> fn qsort<T: Ord + Clone>(xs: &[T]) -> Vec<T> { match xs { [] => vec![], [x, xs @ ..] => { let (smaller, larger): (Vec<T>, Vec<T>) = xs.iter().cloned().partition(|a| a <= x); [qsort(&smaller), vec![x.clone()], qsort(&larger)].concat() } } }
 >> qsort(&[3,1,2,5,4])
 [1, 2, 3, 4, 5]
 ```
@@ -292,24 +297,22 @@ nil
 ```
 
 ```rust
->> fn odd(n: i32) -> bool { true }
->> fn even(n: i32) -> bool { match n { 0 => true, _ => odd(n-1) } }
->> fn odd(n: i32) -> bool { match n { 0 => false, _ => even(n-1) } }
+>> fn even(n: i32) -> bool { match n { 0 => true, _ => odd(n-1) } } fn odd(n: i32) -> bool { match n { 0 => false, _ => even(n-1) } }
 >> even(4)
 true
 >> odd(4)
 false
 ```
 
-**Note:** In `evcxr` specifically, there was a need to "break" the recursive definition loop. In a real program this should not be needed.
-
 ```rust
->> fn odds(v: &[i32]) -> Vec<i32> { v.to_vec() }
->> fn evens(v: &[i32]) -> Vec<i32> { if v.is_empty() { vec![] } else { let mut x = v.to_vec(); let xs = x.split_off(1); x.extend(&odds(&xs)[..]); x } }
->> fn odds(v: &[i32]) -> Vec<i32> { if v.is_empty() { vec![] } else { let mut x = v.to_vec(); let xs = x.split_off(1); evens(&xs[..]) } }
+>> fn evens<T: Clone>(v: &[T]) -> Vec<T> { match v { [] => vec![], [x, xs @ ..] => [vec![x.clone()], odds(xs)].concat() } } fn odds<T: Clone>(v: &[T]) -> Vec<T> { match v { [] => vec![], [_, xs @ ..] => evens(xs) } }
 >> evens(&[1,2,3,4,5])
 [1, 3, 5]
 ```
+
+**Note:** `evcxr` compiles each input separately, so mutually recursive
+functions must be defined on the same line. `evcxr` accepts several items on
+one line.
 
 ## 6.8 Exercises
 
@@ -573,33 +576,35 @@ false
 >> and(&[])
 false
 
->> fn concat<T: Clone>(lists: &[&[T]]) -> Vec<T> { if lists.is_empty() { vec![] } else { let mut result = lists[0].to_vec(); result.extend(concat(&lists[1..])); result } }
+>> fn concat<T: Clone>(lists: &[&[T]]) -> Vec<T> { match lists { [] => vec![], [l, ls @ ..] => { let mut r = l.to_vec(); r.extend(concat(ls)); r } } }
 >> concat(&[&[1, 2], &[3, 4], &[5]])
 [1, 2, 3, 4, 5]
 >> concat(&[&[1,2]])
 [1, 2]
->> concat(&[&[] as &[i32]])
+>> concat::<i32>(&[])
 []
 >> concat(&[&[1]])
 [1]
 
->> fn replicate<T: Copy>(n: i32, a: T) -> Vec<T> { if n == 0 { vec![] } else { let mut r = vec![a]; r.extend(replicate(n-1, a).into_iter()); r } }
+>> fn replicate<T: Clone>(n: usize, a: T) -> Vec<T> { if n == 0 { vec![] } else { let mut r = vec![a.clone()]; r.extend(replicate(n-1, a)); r } }
 >> replicate(5, 2)
 [2, 2, 2, 2, 2]
+>> replicate(5, 'x').iter().collect::<String>()
+"xxxxx"
 
->> fn nth<T: Copy>(l: &[T], n: i32) -> Option<T> { if n == 0 { l.first().copied() } else { match l { [] => Option::default(), [x, xs @ ..] => nth(xs, n-1) } } }
+>> fn nth<T>(l: &[T], n: usize) -> Option<&T> { match (l, n) { ([], _) => None, ([x, ..], 0) => Some(x), ([_, xs @ ..], _) => nth(xs, n-1) } }
 >> nth(&[1,2,3,4,5], 2)
 Some(3)
 >> nth(&[1,2,3,4,5], 10)
 None
 
->> fn elem<T: PartialEq>(x: &T, l: &[T]) -> bool { match l { [] => false, [y, ys @ ..] => if x == y { true } else { elem(x, ys) } } }
+>> fn elem<T: PartialEq>(x: &T, l: &[T]) -> bool { match l { [] => false, [y, ..] if x == y => true, [_, ys @ ..] => elem(x, ys) } }
 >> elem(&3, &[1,2,3,4,5])
 true
 >> elem(&10, &[1,2,3,4,5])
 false
 
-fn merge<T: std::cmp::PartialOrd + Clone>(l: &[T], m: &[T]) -> Vec<T> { if l.is_empty() { m.to_vec() } else if m.is_empty() { l.to_vec() } else if l[0] <= m[0] { let mut res = vec![l[0].clone()]; res.extend(merge(&l[1..], m)); res } else { let mut res = vec![m[0].clone()]; res.extend(merge(l, &m[1..])); res } }
+>> fn merge<T: PartialOrd + Clone>(l: &[T], m: &[T]) -> Vec<T> { match (l, m) { (_, []) => l.to_vec(), ([], _) => m.to_vec(), ([x, xs @ ..], [y, ..]) if x <= y => [vec![x.clone()], merge(xs, m)].concat(), (_, [y, ys @ ..]) => [vec![y.clone()], merge(l, ys)].concat() } }
 >> merge(&[], &[1,3,4])
 [1, 3, 4]
 >> merge(&[2], &[1,3,4])
@@ -611,8 +616,8 @@ fn merge<T: std::cmp::PartialOrd + Clone>(l: &[T], m: &[T]) -> Vec<T> { if l.is_
 >> merge(&[2,5,6], &[1,3,4])
 [1, 2, 3, 4, 5, 6]
 
->> fn halve<T: Clone>(l: &[T]) -> (Vec<T>,Vec<T>) { let n2 = l.len() / 2; let mut v = l.to_vec(); let v2 = v.split_off(n2); (v, v2) }
->> halve(&[] as &[i32])
+>> fn halve<T>(xs: &[T]) -> (&[T], &[T]) { xs.split_at(xs.len() / 2) }
+>> halve::<i32>(&[])
 ([], [])
 >> halve(&[1])
 ([], [1])
@@ -621,8 +626,8 @@ fn merge<T: std::cmp::PartialOrd + Clone>(l: &[T], m: &[T]) -> Vec<T> { if l.is_
 >> halve(&[1,2,3])
 ([1], [2, 3])
 
->> fn msort<T: std::cmp::PartialOrd + Clone>(a: &[T]) -> Vec<T> { if a.is_empty() { vec![] } else if a.len() == 1 { a.to_vec() } else { let lr = halve(a); merge(&msort(&lr.0), &msort(&lr.1)) } }
->> msort(&[] as &[i32])
+>> fn msort<T: PartialOrd + Clone>(l: &[T]) -> Vec<T> { match l { [] | [_] => l.to_vec(), _ => { let (l1, l2) = halve(l); merge(&msort(l1), &msort(l2)) } } }
+>> msort::<i32>(&[])
 []
 >> msort(&[1])
 [1]
