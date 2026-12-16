@@ -54,15 +54,16 @@ twice f x = f (f x)
 >> fn add(x: i32, y: i32) -> i32 { x + y }
 >> add(1, 2)
 3
->> { let addL = move |x| {move |y| x+y}; addL(1)(2) }
+>> fn add_l(x: i32) -> impl Fn(i32) -> i32 { move |y| x + y }
+>> add_l(1)(2)
 3
 
 >> fn twice<T, F>(f: F, x: T) -> T where F: Fn(T) -> T { f(f(x)) }
->> twice(|x| { 2*x }, 3)
+>> twice(|x| 2 * x, 3)
 12
 >> twice(|mut arr| { arr.reverse(); arr }, [1,2,3])
 [1, 2, 3]
->> twice(|vec| { vec.into_iter().rev().collect() }, vec![1,2,3])
+>> twice(|vec| vec.into_iter().rev().collect(), vec![1,2,3])
 [1, 2, 3]
 ```
 
@@ -149,14 +150,14 @@ False
 ```
 
 **Note:** Only the recursive versions are implemented because there is no
-direct equvalent for Haskell generators in Elisp. See the note in
+direct equivalent for Haskell generators in Elisp. See the note in
 [Chapter 5](chapter5-list-comprehensions.html) about `generator.el`.
 
 ```elisp
 (require 'dash)
 
 (defun sumsqreven (ns)
-  (-sum (my-map/r (lambda (x) (* x x)) (my-filter/r 'even ns))))
+  (-sum (my-map/r (lambda (x) (* x x)) (filter/r 'even ns))))
 (sumsqreven '(1 2 3 4 5))
 20
 
@@ -170,11 +171,14 @@ nil
 (6 7)
 ```
 
-**Note:** In [Chapter 5](chapter5-list-comprehensions.html) we were using
-the function `map` for emulating list comprehensions in Rust. Since it is
-pointless to implement `map` via itself, we implemement it using `for` loop:
+In [Chapter 5](chapter5-list-comprehensions.html) we were using the function
+`map` for emulating list comprehensions in Rust. Since it is pointless to
+implement `map` via itself, we implement it using `for` loop:
 
 ```rust
+>> fn even(n: &i32) -> bool { n % 2 == 0 }
+>> fn odd(n: &i32) -> bool { n % 2 != 0 }
+
 >> fn mapL<T, S, F>(f: F, xs: &[T]) -> Vec<S> where F: Fn(&T) -> S { let mut r: Vec<S> = Vec::with_capacity(xs.len()); for x in xs { r.push(f(x)); } r }
 >> mapL(|x| 1+x, &[1,3,5,7])
 [2, 4, 6, 8]
@@ -182,44 +186,50 @@ pointless to implement `map` via itself, we implemement it using `for` loop:
 >> mapL(even, &[1,2,3,4])
 [false, true, false, true]
 
->> fn reverse_string_by_chars(s: &String) -> String { s.chars().rev().collect::<String>() }
->> mapL(reverse_string_by_chars, &[String::from("abc"),String::from("def"),String::from("ghi")])
+>> fn reverse_string_by_chars(s: &str) -> String { s.chars().rev().collect::<String>() }
+>> mapL(|s| reverse_string_by_chars(s), &["abc","def","ghi"])
 ["cba", "fed", "ihg"]
 ```
 
-**Note:** Attempting to use `str` type for the argument of `reverse_string_by_chars`
-produces a compiler error: "the size for values of type `str` cannot be known at
-compilation time" which seems to be caused by our definition of the type of `F`.
-Similar thing happens if we attempt to use our `mapL` with nested lists:
+**Note:** Passing `reverse_string_by_chars` directly to `mapL` makes the
+compiler infer `T = str` from its signature, so `xs` is expected to be `&[str]`.
+However, `str` has no size known at compilation time, and slice elements must be
+sized, so `[str]` is not a valid type. When we wrap `reverse_string_by_chars`
+into a closure, two things happen: `T` is inferred from the array as `&str`, and
+inside the closure body the call site applies *deref coercion*, converting
+`&&str` into `&str`. Coercions never happen when matching a function against a
+trait bound like `Fn(&T) -> S`.
 
 ```rust
->> mapL(|l| { mapL(|x| 1+x, l) }, [[1,2,3],[4,5,6]])
-[E0277] Error: the size for values of type `[_]` cannot be known at compilation time
+>> mapL(|l| { mapL(|x| 1+x, l) }, &[vec![1,2,3],vec![4,5]])
+[[2, 3, 4], [5, 6]]
 
->> fn mapR<T: Clone, S, F>(f: F, v: &[T]) -> Vec<S> where F: Fn(&T) -> S { if v.is_empty() { vec![] } else { let mut r = vec![f(&v[0])]; r.extend(mapR(f, &v[1..])); r } }
+>> fn mapR<T, S, F>(f: F, v: &[T]) -> Vec<S> where F: Fn(&T) -> S { match v { [] => vec![], [x, xs @ ..] => { let mut r = vec![f(x)]; r.extend(mapR(f, xs)); r } } }
 
 >> fn filterL<T: Copy, P>(p: P, xs: &[T]) -> Vec<T> where P: Fn(&T) -> bool { let mut r: Vec<T> = Vec::with_capacity(xs.len()); for x in xs { if p(x) { r.push(*x); } } r }
 
->> filterL(|x| even(*x), &std::array::from_fn::<_, 10, _>(|i| (i + 1) as i32))
+>> filterL(even, &(1..=10).collect::<Vec<_>>())
 [2, 4, 6, 8, 10]
->> filterL(|&x| { x > 5 }, &std::array::from_fn::<_, 10, _>(|i| (i + 1) as i32))
+>> filterL(|&x| { x > 5 }, &(1..=10).collect::<Vec<_>>())
 [6, 7, 8, 9, 10]
+>> filterL(|&c| c != ' ', &"abc def ghi".chars().collect::<Vec<_>>()).iter().collect::<String>()
+"abcdefghi"
 
->> fn filterR<T: Clone, P>(p: P, v: &[T]) -> Vec<T> where P: Fn(&T) -> bool { if v.is_empty() { vec![] } else { if p(&v[0]) { let mut r = vec![v[0].clone()]; r.extend(filterR(p, &v[1..])); r } else { filterR(p, &v[1..]) } } }
+>> fn filterR<T: Clone, P>(p: P, v: &[T]) -> Vec<T> where P: Fn(&T) -> bool { match v { [] => vec![], [x, xs @ ..] if p(x) => [vec![x.clone()], filterR(p, xs)].concat(), [_, xs @ ..] => filterR(p, xs) } }
 >> filterR(|&x| { x > 5 }, &(1..=10).collect::<Vec<_>>())
 [6, 7, 8, 9, 10]
 
->> fn sumsqreven(ns: &[i32]) -> i32 { mapR(|x| { x*x }, &filterR(|x| even(*x), ns)).iter().sum::<i32>() }
+>> fn sumsqreven(ns: &[i32]) -> i32 { mapR(|x| { x*x }, &filterR(even, ns)).iter().sum() }
 >> sumsqreven(&[1,2,3,4,5])
 20
 
->> [2,4,6,8].iter().all(|x|{even(x)})
+>> [2,4,6,8].iter().all(even)
 true
->> [2,4,6,8].iter().any(|x|{odd(x)})
+>> [2,4,6,8].iter().any(odd)
 false
->> [2,4,6,7,8].iter().take_while(|x|{even(x)}).collect::<Vec<_>>()
+>> [2,4,6,7,8].iter().take_while(|x| even(x)).collect::<Vec<_>>()
 [2, 4, 6]
->> [1,3,5,6,7].iter().skip_while(|x|{odd(x)}).collect::<Vec<_>>()
+>> [1,3,5,6,7].iter().skip_while(|x| odd(x)).collect::<Vec<_>>()
 [6, 7]
 ```
 
@@ -285,21 +295,22 @@ reverseF = foldr snoc []
 15
 (defun sum/rd (ns)
   (-reduce '+ ns))
-(sum/fd '(1 2 3 4 5))
+(sum/rd '(1 2 3 4 5))
 15
 (apply '+ '(1 2 3 4 5))
 15
 ```
 
-**Note 1:** The direct analog of `foldr` is `seq-reduce`. There is also an
-equivalent `-reduce-from` from the `dash` package which only differs in the
-order of parameters. However, the implementation of `sum` and the following
-functions can use the first element of the list as the "initial value", thus
-they can also be implemented via `-reduce`, also from `dash`.
+**Notes:**
 
-**Note 2:** Since the function `+` in Elisp naturally takes arbitrary number of
-arguments, the same result can be achieved by using `apply` with it directly
-(the function `apply` uses the last parameter as a list of arguments).
+1. The direct analog of `foldr` is `seq-reduce`. There is also an equivalent
+   `-reduce-from` from the `dash` package which only differs in the order of
+   parameters. However, the implementation of `sum` and the following functions
+   can use the first element of the list as the "initial value", thus they can
+   also be implemented via `-reduce`, also from `dash`.
+2. Since the function `+` in Elisp naturally takes arbitrary number of
+   arguments, the same result can be achieved by using `apply` with it directly
+   (the function `apply` uses the last parameter as a list of arguments).
 
 ```elisp
 (defun product/sr (ns)
@@ -395,33 +406,38 @@ true
 >> andf(&[true,false,true])
 false
 
->> fn foldrR<T: Clone, S: Clone, F>(s: S, f: F, v: &[T]) -> S where F: Fn(S, &T) -> S + Clone { if v.is_empty() { s } else { f(foldrR(s, f.clone(), &v[1..]), &v[0]) } }
+>> fn foldrR<T, S, F>(s: S, f: F, v: &[T]) -> S where F: Fn(S, &T) -> S + Clone { match v { [] => s, [x, xs @ ..] => f(foldrR(s, f.clone(), xs), x) } }
 ```
 
-**Note 1:** The function parameter must be cloneable, that's because use of
-borrowing, as in `f(..., &f, ...)` creates infinite type recursion.
+**Notes:**
 
-**Note 2:** The order of parameters of the folding function matches the
-order used by Rust's `fold` and `rfold`, which is in reverse to the
-convention used by Haskell.
+1. The function parameter must be cloneable because `f` is still needed after
+   the recursive call returns, so it can not be moved into that call, and
+   passing it by reference, as in `foldrR(..., &f, ...)`, creates infinite type
+   recursion. The `foldlR` function from the next section does not need this
+   because there `f(s, x)` is evaluated before `f` is moved into the recursive
+   call.
+2. The order of parameters of the folding function matches the order used by
+   Rust's `fold` and `rfold`, which is in reverse to the convention used by
+   Haskell.
 
 ```rust
 >> fn lengthf<T>(xs: &[T]) -> i32 { xs.iter().rfold(0, |acc, _| 1+acc) }
 >> lengthf(&[3,2,4,5,1])
 5
 
->> fn lengthFR<T: Clone>(xs: &[T]) -> i32 { foldrR(0, |acc,_| 1+acc, &xs) }
+>> fn lengthFR<T>(xs: &[T]) -> i32 { foldrR(0, |acc,_| 1+acc, xs) }
 >> lengthFR::<i32>(&[])
 0
 >> lengthFR(&[3,2,4,5,1])
 5
 
 >> fn snoc<T: Clone>(x: &T, xs: &[T]) -> Vec<T> { let mut v = xs.to_vec(); v.push(x.clone()); v }
->> fn reverseS<T: Clone>(v: &[T]) -> Vec<T> { if v.is_empty() { v.to_vec() } else { snoc(&v[0], &reverseS(&v[1..])) } }
+>> fn reverseS<T: Clone>(v: &[T]) -> Vec<T> { match v { [] => vec![], [x, xs @ ..] => snoc(x, &reverseS(xs)) } }
 >> reverseS(&[3,2,4,5,1])
 [1, 5, 4, 2, 3]
 
->> fn reverseF<T: Clone>(v: &[T]) -> Vec<T> { foldrR(vec![], move |acc,x| {snoc(&x, &acc)}, v) }
+>> fn reverseF<T: Clone>(v: &[T]) -> Vec<T> { foldrR(vec![], |acc,x| {snoc(x, &acc)}, v) }
 >> reverseF(&[3,2,4,5,1])
 [1, 5, 4, 2, 3]
 ```
@@ -472,7 +488,7 @@ foldlR f v (x:xs) = foldlR f (f v x) xs
 ```
 
 ```rust
->> fn sumL(v: &[i32]) -> i32 { fn sum(acc: i32, v: &[i32]) -> i32 { if v.is_empty() { acc } else { let mut x = v.to_vec(); let xs = x.split_off(1); sum(acc + &x[0], &xs) } } sum(0, v) }
+>> fn sumL(v: &[i32]) -> i32 { fn sum(acc: i32, v: &[i32]) -> i32 { match v { [] => acc, [x, xs @ ..] => sum(acc + x, xs) } } sum(0, v) }
 >> sumL(&[1,2,3,4,5])
 15
 
@@ -480,21 +496,24 @@ foldlR f v (x:xs) = foldlR f (f v x) xs
 >> lengthfl(&[3,2,4,5,1])
 5
 
->> fn foldlR<T: Clone, S: Clone, F>(s: S, f: F, v: &[T]) -> S where F: Fn(S, &T) -> S + Clone { if v.is_empty() { s } else { foldlR(f(s, &v[0]), f.clone(), &v[1..]) } }
->> fn lengthFL<T: Clone>(xs: &[T]) -> i32 { foldlR(0, |acc,_| 1+acc, &xs) }
+>> fn foldlR<T, S, F>(s: S, f: F, v: &[T]) -> S where F: Fn(S, &T) -> S { match v { [] => s, [x, xs @ ..] => foldlR(f(s, x), f, xs) } }
+>> fn lengthFL<T>(xs: &[T]) -> i32 { foldlR(0, |acc,_| 1+acc, xs) }
 >> lengthFL::<i32>(&[])
 0
 >> lengthFL(&[3,2,4,5,1])
 5
 
->> fn reverseFL<T: Clone>(v: &[T]) -> Vec<T> { foldlR(vec![], |mut acc,x| { acc.insert(0, x.clone()); acc }, &v) }
+>> fn reverseFL<T: Clone>(v: &[T]) -> Vec<T> { foldlR(vec![], |mut acc,x| { acc.insert(0, x.clone()); acc }, v) }
 >> reverseFL(&[3,2,4,5,1])
 [1, 5, 4, 2, 3]
 ```
 
-**Note:** For the case when the element is "consed onto" unchanged accumulator,
-it is more ergonomic to explicitly mark the accumulator as mutable and use
-`insert` method.
+**Notes:**
+
+1. For the case when the element is "consed onto" unchanged accumulator,
+   it is more ergonomic to explicitly mark the accumulator as mutable and use
+   `insert` method.
+2. This is O(n) per element, so O(n²) overall, while Haskell's `:` is O(1).
 
 ## 7.5 The composition operator
 
@@ -511,6 +530,9 @@ quadruple = compose [(*2), (*2)]
 λ> quadruple 3
 12
 ```
+
+**Note:** The `compose` function is *homogeneous*—it can only accept functions
+of the same type; for example, `compose [length, (*2)] "abc"` is invalid.
 
 ```elisp
 (defalias '2* (apply-partially '* 2))
@@ -543,39 +565,36 @@ application. However, use of `defalias` helps.
 >> fn comp<A, B, C, F, G>(f: F, g: G) -> impl FnOnce(A) -> C where F: FnOnce(B) -> C, G: FnOnce(A) -> B { move |x: A| f(g(x)) }
 ```
 
-**Note:** This is the most generic implementation. Depending on the actual types
-of the closure passed in as an argument: `FnOnce`, `FnMut`, or `Fn`, the
-resulting implementation of the closure will be the same.
+**Note:** Rust can not make the result of `comp` an `Fn` closure when the inputs
+are `Fn`, and an `FnOnce` closure when they are `FnOnce`. We have to pick one
+option: either make the result `Fn` (or `FnMut`) and require the inputs to be
+`Fn` (or `FnMut`) closures, too; or accept any type of closure but return
+`FnOnce`, which can only be called once.
 
 ```rust
->> comp(|y|{2*y}, |x|{1+x})(&1)
+>> comp(|y|{2*y}, |x|{1+x})(1)
 4
 
 >> fn id<T>(t: T) -> T { t }
->> comp(|y|{2*y}, id)(&3)
+>> comp(|y|{2*y}, id)(3)
 6
 
->> fn compose<T: 'static>(v: Vec<Box<dyn FnOnce(T) -> T>>) -> Box<dyn FnOnce(T) -> T> { v.into_iter().rfold(Box::new(id),|acc,f| { Box::new(move |x| f(acc(x))) }) }
+>> fn compose<T: 'static>(v: Vec<Box<dyn FnOnce(T) -> T>>) -> Box<dyn FnOnce(T) -> T> { v.into_iter().rfold(Box::new(id), |acc, f| Box::new(comp(f, acc))) }
 >> fn quadruple(n: i32) -> i32 { compose::<i32>(vec![Box::new(|y|{2*y}),Box::new(|y|{2*y})])(n) }
 >> quadruple(3)
 12
 ```
 
-**Note 1:** Since Rust is a more low-level language than Haskell, more work is
-required from a programmer to express their intent. The closure trait `Fn(T) ->
-T` is just an "interface", and each concrete closure type created from it is
-different. This is why there is a need to put it into a `Box` (this is how
-"dynamic typing" is implemented in Rust). Potentially, `compose` can be changed
-to take function pointers `fn(T) -> T`, however since the accumulating function
-needs to return a closure, the return type of `compose` will still remain a
-closure. Using uniform `Box` type both for input and output parameters allows to
-use `compose` on its own results, which is a more uniform approach.
-
-**Note 2:** The resulting `compose` function is *homogenous*, that is, all
-functions must be `T -> T`. In order to write a *heterogenous* version of
-`compose`, we would need yet another level of indirection by putting all the
-types into `Any` and then up/downcasting them as needed. I guess, this is too
-much.
+**Note:** Since Rust is a more low-level language than Haskell, more work is
+required from a programmer to express their intent. A closure trait like
+`FnOnce(T) -> T` is just an "interface". Every closure has its own anonymous
+type which implements this trait, so closures of different types can not be put
+into the same vector directly. This is why there is a need to put them into a
+`Box` (a *trait object*, this is how "dynamic dispatch" is implemented in Rust). Potentially, `compose` can be
+changed to take function pointers `fn(T) -> T`, however since the accumulating
+function needs to return a closure, the return type of `compose` will still
+remain a closure. Using uniform `Box` type both for input and output parameters
+allows to use `compose` on its own results, which is a more uniform approach.
 
 ## 7.6 Binary string transmitter
 
@@ -644,7 +663,7 @@ channel = id
 
 (defun bit2int/i (b)
   (apply '+ (mapcar* '* b (iterate '2* 1 (length b)))))
-(bit2int/z '(1 0 1 1))
+(bit2int/i '(1 0 1 1))
 13
 
 (defun bit2int/f (b)
@@ -706,15 +725,15 @@ channel = id
 >> make8(int2bin(13))
 [1, 0, 1, 1, 0, 0, 0, 0]
 
->> fn encode(s: &str) -> Vec<i32> { s.chars().map(|c| make8(int2bin(c as i32))).flatten().collect() }
+>> fn encode(s: &str) -> Vec<i32> { s.chars().flat_map(|c| make8(int2bin(c as i32))).collect() }
 >> encode("abc")
 [1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0]
 
->> fn chop8(bits: Vec<i32>) -> Vec<Vec<i32>> { if bits.is_empty() { vec![] } else { let mut b = bits.to_vec(); let rest = b.split_off(8); let mut v = vec![b]; v.extend(chop8(rest)); v }}
+>> fn chop8(bits: Vec<i32>) -> Vec<Vec<i32>> { bits.chunks(8).map(<[i32]>::to_vec).collect() }
 >> chop8(encode("abc"))
 [[1, 0, 0, 0, 0, 1, 1, 0], [0, 1, 0, 0, 0, 1, 1, 0], [1, 1, 0, 0, 0, 1, 1, 0]]
 
->> fn decode(bits: Vec<i32>) -> String { chop8(bits).into_iter().map(bin2intF).filter_map(|i| std::char::from_u32(i as u32)).collect() }
+>> fn decode(bits: Vec<i32>) -> String { chop8(bits).into_iter().map(bin2intF).filter_map(|i| char::from_u32(i as u32)).collect() }
 >> decode(vec![1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0])
 "abc"
 
@@ -723,6 +742,9 @@ channel = id
 >> transmit("higher-order functions are not easy in Rust")
 "higher-order functions are not easy in Rust"
 ```
+
+**Note:** `filter_map` silently drops invalid character codes, while Haskell's
+`chr` raises an error.
 
 ## 7.7 Voting algorithms
 
@@ -847,7 +869,7 @@ winner' bs = case rank (rmempty bs) of
 type `v` of `&[&str]`.
 
 ```rust
->> fn rmdups<T: PartialEq + Clone>(v: &[T]) -> Vec<T> { if v.is_empty() { vec![] } else { let mut x = v.to_vec(); let xs = x.split_off(1); let first = x[0].clone(); x.extend(rmdups(&xs).into_iter().filter(|e| e != &first)); x } }
+>> fn rmdups<T: PartialEq + Clone>(v: &[T]) -> Vec<T> { match v { [] => vec![], [x, xs @ ..] => [vec![x.clone()], rmdups(xs).into_iter().filter(|e| e != x).collect()].concat() } }
 >> rmdups(&votes)
 ["Red", "Blue", "Green"]
 
@@ -855,11 +877,11 @@ type `v` of `&[&str]`.
 >> rmdupsF(&votes)
 ["Red", "Blue", "Green"]
 
->> fn result<T: Ord + Clone>(vs: &[T]) -> Vec<(usize,T)> { let mut s = rmdups(&vs).iter().map(|v| (count(v, vs),v.clone())).collect::<Vec<(usize,T)>>(); s.sort(); s }
+>> fn result<T: Ord + Clone>(vs: &[T]) -> Vec<(usize,T)> { let mut s: Vec<_> = rmdups(vs).into_iter().map(|v| (count(&v, vs), v)).collect(); s.sort(); s }
 >> result(&votes)
 [(1, "Green"), (2, "Red"), (3, "Blue")]
 
->> fn winner<T: Ord + Clone>(vs: &[T]) -> T { result(&vs).last().expect("").1.clone() }
+>> fn winner<T: Ord + Clone>(vs: &[T]) -> T { result(vs).pop().unwrap().1 }
 >> winner(&votes)
 "Blue"
 
@@ -867,29 +889,35 @@ type `v` of `&[&str]`.
 ```
 
 **Note:** For fixed size array-of-arrays every element needs to have the same
-size. Because of that we need use either vectors or arrays of slices.
+size. Because of that we need to use either vectors or arrays of slices.
 
 ```rust
->> fn rmempty<T: Clone>(vs: &[Vec<T>]) -> Vec<Vec<T>> { vs.iter().filter_map(|v| if v.is_empty() {None} else {Some(v.to_vec())}).collect() }
+>> fn rmempty<T: Clone>(vs: &[Vec<T>]) -> Vec<Vec<T>> { vs.iter().filter(|v| !v.is_empty()).cloned().collect() }
 ```
 
 **Note:** It would be nice to use `vs: &[&[T]]` but then we can not pass
 `ballots` into it because it is defined as vector of vectors, thus `&ballots`
 has type `&Vec<Vec<T>>`, which auto-derefs to `&[Vec<T>]`, not `&[&[T]]`.
+A function generic over the element type, `fn f<T, V: AsRef<[T]>>(vs: &[V])`,
+accepts both `&[Vec<T>]` and `&[&[T]]`.
 
 ```rust
 >> fn elim<T: PartialEq + Clone>(x: &T, vs: &[Vec<T>]) -> Vec<Vec<T>> { vs.iter().map(|v| v.iter().filter(|e| *e != x).cloned().collect()).collect() }
 >> elim(&"Red", &ballots)
 [["Green"], ["Blue"], ["Green", "Blue"], ["Blue", "Green"], ["Green"]]
 
->> fn rank<T: Ord + Clone>(vs: &[Vec<T>]) -> Vec<T> { result(&vs.iter().map(|v| v.first().expect("").clone()).collect::<Vec<T>>()).into_iter().map(|p| p.1).collect() }
+>> fn rank<T: Ord + Clone>(vs: &[Vec<T>]) -> Vec<T> { result(&vs.iter().map(|v| v[0].clone()).collect::<Vec<T>>()).into_iter().map(|(_, c)| c).collect() }
 >> rank(&ballots)
 ["Red", "Blue", "Green"]
 
->> fn winnerB<T: Ord + Clone>(bs: &[Vec<T>]) -> T { match rank(&rmempty(bs)).as_slice() { [] => panic!(), [c] => c.clone(), [c, _cs @ ..] => winnerB(&elim(c, &bs)) } }
+>> fn winnerB<T: Ord + Clone>(bs: &[Vec<T>]) -> T { match rank(&rmempty(bs)).as_slice() { [] => panic!(), [c] => c.clone(), [c, ..] => winnerB(&elim(c, bs)) } }
 >> winnerB(&ballots)
 "Green"
 ```
+
+**Note:** Rust requires `match` to be exhaustive, so `winnerB` has to handle
+the empty list. The `case` in Haskell's `winner'` silently omits it, and would
+fail at run time.
 
 ## 7.9 Exercises
 
@@ -1214,37 +1242,37 @@ t
 ```
 
 ```rust
->> fn listcomp<F, P, T: Clone, S>(f: F, p: P, xs: &[T]) -> Vec<S> where F: Fn(&T)->S, P: Fn(&T)->bool { xs.iter().filter(|x| p(x)).map(|x| f(x)).collect() }
+>> fn listcomp<F, P, T, S>(f: F, p: P, xs: &[T]) -> Vec<S> where F: Fn(&T)->S, P: Fn(&T)->bool { xs.iter().filter(|x| p(x)).map(f).collect() }
 >> listcomp(|c| *c as i32, |c| *c == 'a', &['a','b','c','a'])
 [97, 97]
 ```
 
-**Note:** Using `p` and `f` directly as arguments to `filter` and `map` is not
-correct because the filtering function receives an element of type `&&T`:
-`iter()` yields `&T` and `filter` expects that the predicates take a reference
-again. Unlike C++, in Rust multiple references do not collapse, instead they
+**Note:** `f` can be passed to `map` directly, but `p` can not be passed to
+`filter` directly because the filtering function receives an element of type
+`&&T`: `iter()` yields `&T` and `filter` expects that the predicates take a
+reference again. Unlike C++, in Rust multiple references do not collapse, instead they
 behave more like the "pointer" types from C++ because references also track the
 depth of borrowing.
 
 ```rust
->> fn allM<P, T>(p: P, xs: &[T]) -> bool where P: Fn(&T)->bool { xs.iter().map(|x| p(x)).rfold(true, |acc,x| acc && x) }
->> allM(|x| even(*x), &[2, 4, 6, 8])
+>> fn allM<P, T>(p: P, xs: &[T]) -> bool where P: Fn(&T)->bool { xs.iter().map(p).rfold(true, |acc,x| acc && x) }
+>> allM(even, &[2, 4, 6, 8])
 true
 ```
 
-Note:** Unlike the standard `all`, our implementation is not "lazy".
+**Note:** Unlike the standard `all`, our implementation is not "lazy".
 
 ```rust
->> fn anyM<P, T>(p: P, xs: &[T]) -> bool where P: Fn(&T)->bool { xs.iter().map(|x| p(x)).rfold(false, |acc,x| acc || x) }
->> anyM(|x| odd(*x), &[2, 4, 6, 8])
+>> fn anyM<P, T>(p: P, xs: &[T]) -> bool where P: Fn(&T)->bool { xs.iter().map(p).rfold(false, |acc,x| acc || x) }
+>> anyM(odd, &[2, 4, 6, 8])
 false
 
->> fn takeWhileR<P, T: Clone>(p: P, xs: &[T]) -> Vec<T> where P: Fn(&T)->bool { if xs.is_empty() || !p(&xs[0]) { vec![] } else { let mut r = vec![xs[0].clone()]; r.extend(takeWhileR(p, &xs[1..])); r }}
->> takeWhileR(|x| even(*x), &[2,4,6,7,8])
+>> fn takeWhileR<P, T: Clone>(p: P, xs: &[T]) -> Vec<T> where P: Fn(&T)->bool { match xs { [x, xs @ ..] if p(x) => [vec![x.clone()], takeWhileR(p, xs)].concat(), _ => vec![] } }
+>> takeWhileR(even, &[2,4,6,7,8])
 [2, 4, 6]
 
->> fn dropWhileR<P, T: Clone>(p: P, xs: &[T]) -> Vec<T> where P: Fn(&T)->bool { if xs.is_empty() { vec![] } else if p(&xs[0]) { dropWhileR(p, &xs[1..]) } else { xs.to_vec() }}
->> dropWhileR(|x| odd(*x), &[1,3,5,6,7])
+>> fn dropWhileR<P, T>(p: P, xs: &[T]) -> &[T] where P: Fn(&T)->bool { match xs { [x, rest @ ..] if p(x) => dropWhileR(p, rest), _ => xs } }
+>> dropWhileR(odd, &[1,3,5,6,7])
 [6, 7]
 
 >> fn mapF<F,T,S>(f: F, xs: &[T]) -> Vec<S> where F: Fn(&T)->S { xs.iter().rfold(vec![], |mut acc,x| { acc.insert(0, f(x)); acc }) }
@@ -1252,27 +1280,28 @@ false
 [2, 3, 4, 5, 6]
 
 >> fn filterF<P,T:Clone>(p: P, xs: &[T]) -> Vec<T> where P: Fn(&T)->bool { xs.iter().rfold(vec![], |mut acc,x| { if p(x) { acc.insert(0, x.clone()); } acc }) }
->> filterF(|x| odd(*x), &[1,2,3,4,5])
+>> filterF(odd, &[1,2,3,4,5])
 [1, 3, 5]
 
 >> fn dec2int(n: &[i32]) -> i32 { n.iter().fold(0, |acc, x| acc*10+x) }
 >> dec2int(&[2,3,4,5])
 2345
 
->> fn curry<F, A, B, C>(f: F) -> impl Fn(A) -> Box<dyn Fn(B) -> C + 'static> where F: Fn(A, B) -> C + Copy + 'static, A: Copy + 'static, B: Copy + 'static, C: 'static, { move |x: A| { let f = f; Box::new(move |y: B| f(x, y)) } }
+>> fn curry<F, A, B, C>(f: F) -> impl Fn(A) -> Box<dyn Fn(B) -> C> where F: Fn(A, B) -> C + Copy + 'static, A: Copy + 'static, B: 'static, C: 'static { move |x| Box::new(move |y| f(x, y)) }
 >> { let plus=|a,b| a+b; curry(plus)(2)(3) }
 5
 ```
 
 **Note:** It is not allowed to specify `impl Fn(A) -> impl Fn(B) -> C` as the
 return type for `curry` because Rust does not allow nested `impl` trait
-types. Thus, we have to return the lambda as a dynamic type (*boxed closure*). For
-the parameters, since the closure captures data, we need to either copy it, or
-say that it has program's lifetime (`static`). We also require `Copy` because we
-move it into inner closures.
+types. Thus, we have to return the inner closure as a trait object (*boxed
+closure*). A `Box<dyn ...>` type implicitly requires its contents to live for the
+whole program (`'static`), so all type parameters need this bound. `F` and `A`
+also need `Copy` because the outer closure can be called many times, and each
+call moves copies of `f` and `x` into a new inner closure.
 
 ```rust
->> fn uncurry<F,A,B,C>(f: F) -> impl Fn(A, B) -> C where F: Fn(A) -> Box<dyn Fn(B) -> C> { move |x,y| f(x)(y) }
+>> fn uncurry<F,G,A,B,C>(f: F) -> impl Fn(A, B) -> C where F: Fn(A) -> G, G: Fn(B) -> C { move |x,y| f(x)(y) }
 >> { let plus=|a,b| a+b; uncurry(curry(plus))(2, 3) }
 5
 
@@ -1281,7 +1310,7 @@ move it into inner closures.
 
 **Note:** In `unfold`, we could not write the recursive call as `unfold(p, h, t,
 t(x))` because while creating arguments to this call, the function objects are
-*moved*, and this make it impossible to use `t` for evaluating `t(x)`. This is
+*moved*, and this makes it impossible to use `t` for evaluating `t(x)`. This is
 why we evaluate it before making the recursive call. An alternative would be to
 pass `t` by reference: `t: &T`, but this is not aligned with `p` and `h`.
 
@@ -1289,29 +1318,35 @@ pass `t` by reference: `t: &T`, but this is not aligned with `p` and `h`.
 >> fn int2binU(n: i32) -> Vec<i32> { unfold(|x| *x == 0, |x| x % 2, |x| x / 2, n) }
 >> int2binU(13)
 [1, 0, 1, 1]
->> fn chop8U(bits: Vec<i32>) -> Vec<Vec<i32>> { unfold(|v| v.is_empty(), |v| v[0..8].to_vec(), |v| { let mut r = v.to_vec(); r.split_off(8) }, bits) }
+>> fn chop8U(bits: Vec<i32>) -> Vec<Vec<i32>> { unfold(|v| v.is_empty(), |v| v[..8].to_vec(), |mut v| v.split_off(8), bits) }
 >> chop8U(encode("abc"))
 [[1, 0, 0, 0, 0, 1, 1, 0], [0, 1, 0, 0, 0, 1, 1, 0], [1, 1, 0, 0, 0, 1, 1, 0]]
+
+>> fn unfoldU<A, B>(p: impl Fn(&A) -> bool, h: impl Fn(&A) -> B, t: impl Fn(&A) -> A, x: A) -> impl Iterator<Item = B> { std::iter::successors(Some(x), move |x| Some(t(x))).take_while(move |x| !p(x)).map(move |x| h(&x)) }
+>> fn iterateU<A: Clone>(f: impl Fn(&A) -> A, x: A) -> impl Iterator<Item = A> { unfoldU(|_| false, |x: &A| x.clone(), f, x) }
+>> iterateU(|x| x * 2, 1).take(10).collect::<Vec<_>>()
+[1, 2, 4, 8, 16, 32, 64, 128, 256, 512]
 ```
 
-**Note:** Did not implement `iterateU` because it assumes "lazy" evaluation.
+**Note:** In order to implement `iterateU` which assumes "lazy" evaluation we
+need to use iterators.
 
 ```rust
->> fn mapU<F,T: Clone,S>(f: F, xs: &[T]) -> Vec<S> where F: Fn(&T)->S { unfold(|v| v.is_empty(), |v| f(&v[0]), |v| { &v[1..] }, xs) }
+>> fn mapU<F,T,S>(f: F, xs: &[T]) -> Vec<S> where F: Fn(&T)->S { unfold(|v| v.is_empty(), |v| f(&v[0]), |v| &v[1..], xs) }
 >> mapU(|x| 1+x, &[1,2,3,4,5])
 [2, 3, 4, 5, 6]
 
->> fn encodeP(s: &str) -> Vec<i32> { s.chars().map(|c| addParity(make8(int2bin(c as i32)))).flatten().collect() }
->> encodeP("abc")
-[1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0]
-
->> fn addParity(mut bits: Vec<i32>) -> Vec<i32> { bits.extend(vec![count(&1, &bits) as i32 % 2]); bits }
+>> fn addParity(mut bits: Vec<i32>) -> Vec<i32> { bits.push(count(&1, &bits) as i32 % 2); bits }
 >> addParity(vec![1,0,1])
 [1, 0, 1, 0]
 >> addParity(vec![1,1,1])
 [1, 1, 1, 1]
 
->> fn chopN(n: usize, bits: Vec<i32>) -> Vec<Vec<i32>> { if bits.is_empty() { vec![] } else { let k = bits.len().min(n); let mut v = vec![bits[0..k].to_vec()]; v.extend(chopN(n, bits[k..].to_vec())); v }}
+>> fn encodeP(s: &str) -> Vec<i32> { s.chars().flat_map(|c| addParity(make8(int2bin(c as i32)))).collect() }
+>> encodeP("abc")
+[1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0]
+
+>> fn chopN(n: usize, bits: Vec<i32>) -> Vec<Vec<i32>> { bits.chunks(n).map(<[i32]>::to_vec).collect() }
 >> fn chop9(bits: Vec<i32>) -> Vec<Vec<i32>> { chopN(9, bits) }
 ```
 
@@ -1319,23 +1354,22 @@ pass `t` by reference: `t: &T`, but this is not aligned with `p` and `h`.
 is not a multiple of `n`.
 
 ```rust
->> fn removeParity(mut bits: Vec<i32>) -> Vec<i32> { let bitsI = init(&bits).to_vec(); if addParity(bitsI) == bits { bits.split_off(bits.len()-1); bits } else { panic!("Parity error") } }
+>> fn init<T>(xs: &[T]) -> &[T] { &xs[..xs.len()-1] }
+
+>> fn removeParity(bits: Vec<i32>) -> Vec<i32> { let bitsI = init(&bits).to_vec(); if addParity(bitsI.clone()) == bits { bitsI } else { panic!("Parity error") } }
 >> removeParity(vec![1,0,1,0])
 [1, 0, 1]
 >> removeParity(vec![1,1,1,1])
 [1, 1, 1]
 >> removeParity(vec![1,1,1,0])
->panics<
+thread '<unnamed>' panicked at src/lib.rs:...:
+Parity error
 ```
 
-**Note:** Since we have decided to implement `addParity` in a way where it
-modifies its argument, the implementation of `removeParity` is slightly
-different from the Haskell version.
-
 ```rust
->> fn decodeP(bits: Vec<i32>) -> String { chop9(bits).into_iter().map(|b| bin2intF(removeParity(b))).filter_map(|i| std::char::from_u32(i as u32)).collect() }
+>> fn decodeP(bits: Vec<i32>) -> String { chop9(bits).into_iter().map(|b| bin2intF(removeParity(b))).filter_map(|i| char::from_u32(i as u32)).collect() }
 
->> fn faultyChannel(mut bits: Vec<i32>) -> Vec<i32> { bits[1..].to_vec() }
+>> fn faultyChannel(bits: Vec<i32>) -> Vec<i32> { bits[1..].to_vec() }
 >> faultyChannel(vec![0,1,0,1])
 [1, 0, 1]
 
@@ -1344,10 +1378,10 @@ different from the Haskell version.
 "test"
 >> fn transmitF(s: &str) -> String { decodeP(faultyChannel(encodeP(s))) }
 >> transmitF("test")
-thread '<unnamed>' panicked at src/lib.rs:62:159:
+thread '<unnamed>' panicked at src/lib.rs:...:
 Parity error
 
->> fn altMap<F,G,T,S>(f: F, g: G, xs: &[T]) -> Vec<S> where F: Fn(&T)->S, G: Fn(&T)->S { let mut first = false; xs.iter().map(|x| { first = !first; if first { f(x) } else { g(x) } }).collect() }
+>> fn altMap<F,G,T,S>(f: F, g: G, xs: &[T]) -> Vec<S> where F: Fn(&T)->S, G: Fn(&T)->S { [&f as &dyn Fn(&T) -> S, &g].into_iter().cycle().zip(xs).map(|(h, x)| h(x)).collect() }
 >> altMap(|x| 10+x, |x| 100+x, &[0,1,2,3,4])
 [10, 101, 12, 103, 14]
 >> fn luhnDouble(n: i32) -> i32 { if 2*n > 9 { 2*n-9 } else { 2*n } }
@@ -1356,5 +1390,10 @@ Parity error
 true
 ```
 
-**Note:** Since arbitrary-precision integers are only available in Rust via
-non-standard packages, skip the last exercise.
+```rust
+>> fn int2dec(n: i64) -> Vec<i32> { let mut v = unfold(|x| *x == 0, |x| (x % 10) as i32, |x| x / 10, n); v.reverse(); v }
+>> int2dec(1111222233334444)
+[1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4]
+>> luhn(&int2dec(1111222233334444))
+true
+```
