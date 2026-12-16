@@ -175,23 +175,29 @@ In [Chapter 5](chapter5-list-comprehensions.html) we were using the function
 `map` for emulating list comprehensions in Rust. Since it is pointless to
 implement `map` via itself, we implement it using `for` loop:
 
+**Note:** Rust uses `snake_case` for function and variable names, and the
+compiler warns about names like `mapL` (the `non_snake_case` lint, `evcxr` only
+shows warnings when compilation fails). Thus, in Rust code we convert Haskell
+names into snake case, for example, `mapL` becomes `map_l`, and `foldrR` becomes
+`foldr_r`.
+
 ```rust
 >> fn even(n: &i32) -> bool { n % 2 == 0 }
 >> fn odd(n: &i32) -> bool { n % 2 != 0 }
 
->> fn mapL<T, S, F>(f: F, xs: &[T]) -> Vec<S> where F: Fn(&T) -> S { let mut r: Vec<S> = Vec::with_capacity(xs.len()); for x in xs { r.push(f(x)); } r }
->> mapL(|x| 1+x, &[1,3,5,7])
+>> fn map_l<T, S, F>(f: F, xs: &[T]) -> Vec<S> where F: Fn(&T) -> S { let mut r: Vec<S> = Vec::with_capacity(xs.len()); for x in xs { r.push(f(x)); } r }
+>> map_l(|x| 1+x, &[1,3,5,7])
 [2, 4, 6, 8]
 
->> mapL(even, &[1,2,3,4])
+>> map_l(even, &[1,2,3,4])
 [false, true, false, true]
 
 >> fn reverse_string_by_chars(s: &str) -> String { s.chars().rev().collect::<String>() }
->> mapL(|s| reverse_string_by_chars(s), &["abc","def","ghi"])
+>> map_l(|s| reverse_string_by_chars(s), &["abc","def","ghi"])
 ["cba", "fed", "ihg"]
 ```
 
-**Note:** Passing `reverse_string_by_chars` directly to `mapL` makes the
+**Note:** Passing `reverse_string_by_chars` directly to `map_l` makes the
 compiler infer `T = str` from its signature, so `xs` is expected to be `&[str]`.
 However, `str` has no size known at compilation time, and slice elements must be
 sized, so `[str]` is not a valid type. When we wrap `reverse_string_by_chars`
@@ -201,25 +207,25 @@ inside the closure body the call site applies *deref coercion*, converting
 trait bound like `Fn(&T) -> S`.
 
 ```rust
->> mapL(|l| { mapL(|x| 1+x, l) }, &[vec![1,2,3],vec![4,5]])
+>> map_l(|l| { map_l(|x| 1+x, l) }, &[vec![1,2,3],vec![4,5]])
 [[2, 3, 4], [5, 6]]
 
->> fn mapR<T, S, F>(f: F, v: &[T]) -> Vec<S> where F: Fn(&T) -> S { match v { [] => vec![], [x, xs @ ..] => { let mut r = vec![f(x)]; r.extend(mapR(f, xs)); r } } }
+>> fn map_r<T, S, F>(f: F, v: &[T]) -> Vec<S> where F: Fn(&T) -> S { match v { [] => vec![], [x, xs @ ..] => { let mut r = vec![f(x)]; r.extend(map_r(f, xs)); r } } }
 
->> fn filterL<T: Copy, P>(p: P, xs: &[T]) -> Vec<T> where P: Fn(&T) -> bool { let mut r: Vec<T> = Vec::with_capacity(xs.len()); for x in xs { if p(x) { r.push(*x); } } r }
+>> fn filter_l<T: Copy, P>(p: P, xs: &[T]) -> Vec<T> where P: Fn(&T) -> bool { let mut r: Vec<T> = Vec::with_capacity(xs.len()); for x in xs { if p(x) { r.push(*x); } } r }
 
->> filterL(even, &(1..=10).collect::<Vec<_>>())
+>> filter_l(even, &(1..=10).collect::<Vec<_>>())
 [2, 4, 6, 8, 10]
->> filterL(|&x| { x > 5 }, &(1..=10).collect::<Vec<_>>())
+>> filter_l(|&x| { x > 5 }, &(1..=10).collect::<Vec<_>>())
 [6, 7, 8, 9, 10]
->> filterL(|&c| c != ' ', &"abc def ghi".chars().collect::<Vec<_>>()).iter().collect::<String>()
+>> filter_l(|&c| c != ' ', &"abc def ghi".chars().collect::<Vec<_>>()).iter().collect::<String>()
 "abcdefghi"
 
->> fn filterR<T: Clone, P>(p: P, v: &[T]) -> Vec<T> where P: Fn(&T) -> bool { match v { [] => vec![], [x, xs @ ..] if p(x) => [vec![x.clone()], filterR(p, xs)].concat(), [_, xs @ ..] => filterR(p, xs) } }
->> filterR(|&x| { x > 5 }, &(1..=10).collect::<Vec<_>>())
+>> fn filter_r<T: Clone, P>(p: P, v: &[T]) -> Vec<T> where P: Fn(&T) -> bool { match v { [] => vec![], [x, xs @ ..] if p(x) => [vec![x.clone()], filter_r(p, xs)].concat(), [_, xs @ ..] => filter_r(p, xs) } }
+>> filter_r(|&x| { x > 5 }, &(1..=10).collect::<Vec<_>>())
 [6, 7, 8, 9, 10]
 
->> fn sumsqreven(ns: &[i32]) -> i32 { mapR(|x| { x*x }, &filterR(even, ns)).iter().sum() }
+>> fn sumsqreven(ns: &[i32]) -> i32 { map_r(|x| { x*x }, &filter_r(even, ns)).iter().sum() }
 >> sumsqreven(&[1,2,3,4,5])
 20
 
@@ -406,15 +412,15 @@ true
 >> andf(&[true,false,true])
 false
 
->> fn foldrR<T, S, F>(s: S, f: F, v: &[T]) -> S where F: Fn(S, &T) -> S + Clone { match v { [] => s, [x, xs @ ..] => f(foldrR(s, f.clone(), xs), x) } }
+>> fn foldr_r<T, S, F>(s: S, f: F, v: &[T]) -> S where F: Fn(S, &T) -> S + Clone { match v { [] => s, [x, xs @ ..] => f(foldr_r(s, f.clone(), xs), x) } }
 ```
 
 **Notes:**
 
 1. The function parameter must be cloneable because `f` is still needed after
    the recursive call returns, so it can not be moved into that call, and
-   passing it by reference, as in `foldrR(..., &f, ...)`, creates infinite type
-   recursion. The `foldlR` function from the next section does not need this
+   passing it by reference, as in `foldr_r(..., &f, ...)`, creates infinite type
+   recursion. The `foldl_r` function from the next section does not need this
    because there `f(s, x)` is evaluated before `f` is moved into the recursive
    call.
 2. The order of parameters of the folding function matches the order used by
@@ -426,19 +432,19 @@ false
 >> lengthf(&[3,2,4,5,1])
 5
 
->> fn lengthFR<T>(xs: &[T]) -> i32 { foldrR(0, |acc,_| 1+acc, xs) }
->> lengthFR::<i32>(&[])
+>> fn length_fr<T>(xs: &[T]) -> i32 { foldr_r(0, |acc,_| 1+acc, xs) }
+>> length_fr::<i32>(&[])
 0
->> lengthFR(&[3,2,4,5,1])
+>> length_fr(&[3,2,4,5,1])
 5
 
 >> fn snoc<T: Clone>(x: &T, xs: &[T]) -> Vec<T> { let mut v = xs.to_vec(); v.push(x.clone()); v }
->> fn reverseS<T: Clone>(v: &[T]) -> Vec<T> { match v { [] => vec![], [x, xs @ ..] => snoc(x, &reverseS(xs)) } }
->> reverseS(&[3,2,4,5,1])
+>> fn reverse_s<T: Clone>(v: &[T]) -> Vec<T> { match v { [] => vec![], [x, xs @ ..] => snoc(x, &reverse_s(xs)) } }
+>> reverse_s(&[3,2,4,5,1])
 [1, 5, 4, 2, 3]
 
->> fn reverseF<T: Clone>(v: &[T]) -> Vec<T> { foldrR(vec![], |acc,x| {snoc(x, &acc)}, v) }
->> reverseF(&[3,2,4,5,1])
+>> fn reverse_f<T: Clone>(v: &[T]) -> Vec<T> { foldr_r(vec![], |acc,x| {snoc(x, &acc)}, v) }
+>> reverse_f(&[3,2,4,5,1])
 [1, 5, 4, 2, 3]
 ```
 
@@ -488,23 +494,23 @@ foldlR f v (x:xs) = foldlR f (f v x) xs
 ```
 
 ```rust
->> fn sumL(v: &[i32]) -> i32 { fn sum(acc: i32, v: &[i32]) -> i32 { match v { [] => acc, [x, xs @ ..] => sum(acc + x, xs) } } sum(0, v) }
->> sumL(&[1,2,3,4,5])
+>> fn sum_l(v: &[i32]) -> i32 { fn sum(acc: i32, v: &[i32]) -> i32 { match v { [] => acc, [x, xs @ ..] => sum(acc + x, xs) } } sum(0, v) }
+>> sum_l(&[1,2,3,4,5])
 15
 
 >> fn lengthfl<T>(xs: &[T]) -> i32 { xs.iter().fold(0, |acc, _| 1+acc) }
 >> lengthfl(&[3,2,4,5,1])
 5
 
->> fn foldlR<T, S, F>(s: S, f: F, v: &[T]) -> S where F: Fn(S, &T) -> S { match v { [] => s, [x, xs @ ..] => foldlR(f(s, x), f, xs) } }
->> fn lengthFL<T>(xs: &[T]) -> i32 { foldlR(0, |acc,_| 1+acc, xs) }
->> lengthFL::<i32>(&[])
+>> fn foldl_r<T, S, F>(s: S, f: F, v: &[T]) -> S where F: Fn(S, &T) -> S { match v { [] => s, [x, xs @ ..] => foldl_r(f(s, x), f, xs) } }
+>> fn length_fl<T>(xs: &[T]) -> i32 { foldl_r(0, |acc,_| 1+acc, xs) }
+>> length_fl::<i32>(&[])
 0
->> lengthFL(&[3,2,4,5,1])
+>> length_fl(&[3,2,4,5,1])
 5
 
->> fn reverseFL<T: Clone>(v: &[T]) -> Vec<T> { foldlR(vec![], |mut acc,x| { acc.insert(0, x.clone()); acc }, v) }
->> reverseFL(&[3,2,4,5,1])
+>> fn reverse_fl<T: Clone>(v: &[T]) -> Vec<T> { foldl_r(vec![], |mut acc,x| { acc.insert(0, x.clone()); acc }, v) }
+>> reverse_fl(&[3,2,4,5,1])
 [1, 5, 4, 2, 3]
 ```
 
@@ -709,12 +715,12 @@ channel = id
 >> std::iter::successors(Some(1), |x| Some(x * 2)).take(10).collect::<Vec<_>>()
 [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]
 
->> fn bin2intZ(xs: Vec<i32>) -> i32 { xs.iter().zip(std::iter::successors(Some(1), |x| Some(x * 2))).map(|(x,y)| x*y).sum() }
->> bin2intZ(vec![1,0,1,1])
+>> fn bin2int_z(xs: Vec<i32>) -> i32 { xs.iter().zip(std::iter::successors(Some(1), |x| Some(x * 2))).map(|(x,y)| x*y).sum() }
+>> bin2int_z(vec![1,0,1,1])
 13
 
->> fn bin2intF(xs: Vec<i32>) -> i32 { xs.iter().rfold(0, |acc,x| x+2*acc) }
->> bin2intF(vec![1,0,1,1])
+>> fn bin2int_f(xs: Vec<i32>) -> i32 { xs.iter().rfold(0, |acc,x| x+2*acc) }
+>> bin2int_f(vec![1,0,1,1])
 13
 
 >> fn int2bin(n: i32) -> Vec<i32> { if n == 0 { vec![] } else { let mut v = vec![n % 2]; v.extend(int2bin(n / 2)); v } }
@@ -733,7 +739,7 @@ channel = id
 >> chop8(encode("abc"))
 [[1, 0, 0, 0, 0, 1, 1, 0], [0, 1, 0, 0, 0, 1, 1, 0], [1, 1, 0, 0, 0, 1, 1, 0]]
 
->> fn decode(bits: Vec<i32>) -> String { chop8(bits).into_iter().map(bin2intF).filter_map(|i| char::from_u32(i as u32)).collect() }
+>> fn decode(bits: Vec<i32>) -> String { chop8(bits).into_iter().map(bin2int_f).filter_map(|i| char::from_u32(i as u32)).collect() }
 >> decode(vec![1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0])
 "abc"
 
@@ -873,8 +879,8 @@ type `v` of `&[&str]`.
 >> rmdups(&votes)
 ["Red", "Blue", "Green"]
 
->> fn rmdupsF<T: PartialEq + Clone>(v: &[T]) -> Vec<T> { let mut res = Vec::new(); for x in v { if !res.contains(x) { res.push(x.clone()); } } res }
->> rmdupsF(&votes)
+>> fn rmdups_f<T: PartialEq + Clone>(v: &[T]) -> Vec<T> { let mut res = Vec::new(); for x in v { if !res.contains(x) { res.push(x.clone()); } } res }
+>> rmdups_f(&votes)
 ["Red", "Blue", "Green"]
 
 >> fn result<T: Ord + Clone>(vs: &[T]) -> Vec<(usize,T)> { let mut s: Vec<_> = rmdups(vs).into_iter().map(|v| (count(&v, vs), v)).collect(); s.sort(); s }
@@ -910,12 +916,12 @@ accepts both `&[Vec<T>]` and `&[&[T]]`.
 >> rank(&ballots)
 ["Red", "Blue", "Green"]
 
->> fn winnerB<T: Ord + Clone>(bs: &[Vec<T>]) -> T { match rank(&rmempty(bs)).as_slice() { [] => panic!(), [c] => c.clone(), [c, ..] => winnerB(&elim(c, bs)) } }
->> winnerB(&ballots)
+>> fn winner_b<T: Ord + Clone>(bs: &[Vec<T>]) -> T { match rank(&rmempty(bs)).as_slice() { [] => panic!(), [c] => c.clone(), [c, ..] => winner_b(&elim(c, bs)) } }
+>> winner_b(&ballots)
 "Green"
 ```
 
-**Note:** Rust requires `match` to be exhaustive, so `winnerB` has to handle
+**Note:** Rust requires `match` to be exhaustive, so `winner_b` has to handle
 the empty list. The `case` in Haskell's `winner'` silently omits it, and would
 fail at run time.
 
@@ -1255,32 +1261,32 @@ behave more like the "pointer" types from C++ because references also track the
 depth of borrowing.
 
 ```rust
->> fn allM<P, T>(p: P, xs: &[T]) -> bool where P: Fn(&T)->bool { xs.iter().map(p).rfold(true, |acc,x| acc && x) }
->> allM(even, &[2, 4, 6, 8])
+>> fn all_m<P, T>(p: P, xs: &[T]) -> bool where P: Fn(&T)->bool { xs.iter().map(p).rfold(true, |acc,x| acc && x) }
+>> all_m(even, &[2, 4, 6, 8])
 true
 ```
 
 **Note:** Unlike the standard `all`, our implementation is not "lazy".
 
 ```rust
->> fn anyM<P, T>(p: P, xs: &[T]) -> bool where P: Fn(&T)->bool { xs.iter().map(p).rfold(false, |acc,x| acc || x) }
->> anyM(odd, &[2, 4, 6, 8])
+>> fn any_m<P, T>(p: P, xs: &[T]) -> bool where P: Fn(&T)->bool { xs.iter().map(p).rfold(false, |acc,x| acc || x) }
+>> any_m(odd, &[2, 4, 6, 8])
 false
 
->> fn takeWhileR<P, T: Clone>(p: P, xs: &[T]) -> Vec<T> where P: Fn(&T)->bool { match xs { [x, xs @ ..] if p(x) => [vec![x.clone()], takeWhileR(p, xs)].concat(), _ => vec![] } }
->> takeWhileR(even, &[2,4,6,7,8])
+>> fn take_while_r<P, T: Clone>(p: P, xs: &[T]) -> Vec<T> where P: Fn(&T)->bool { match xs { [x, xs @ ..] if p(x) => [vec![x.clone()], take_while_r(p, xs)].concat(), _ => vec![] } }
+>> take_while_r(even, &[2,4,6,7,8])
 [2, 4, 6]
 
->> fn dropWhileR<P, T>(p: P, xs: &[T]) -> &[T] where P: Fn(&T)->bool { match xs { [x, rest @ ..] if p(x) => dropWhileR(p, rest), _ => xs } }
->> dropWhileR(odd, &[1,3,5,6,7])
+>> fn drop_while_r<P, T>(p: P, xs: &[T]) -> &[T] where P: Fn(&T)->bool { match xs { [x, rest @ ..] if p(x) => drop_while_r(p, rest), _ => xs } }
+>> drop_while_r(odd, &[1,3,5,6,7])
 [6, 7]
 
->> fn mapF<F,T,S>(f: F, xs: &[T]) -> Vec<S> where F: Fn(&T)->S { xs.iter().rfold(vec![], |mut acc,x| { acc.insert(0, f(x)); acc }) }
->> mapF(|x| 1+x, &[1,2,3,4,5])
+>> fn map_f<F,T,S>(f: F, xs: &[T]) -> Vec<S> where F: Fn(&T)->S { xs.iter().rfold(vec![], |mut acc,x| { acc.insert(0, f(x)); acc }) }
+>> map_f(|x| 1+x, &[1,2,3,4,5])
 [2, 3, 4, 5, 6]
 
->> fn filterF<P,T:Clone>(p: P, xs: &[T]) -> Vec<T> where P: Fn(&T)->bool { xs.iter().rfold(vec![], |mut acc,x| { if p(x) { acc.insert(0, x.clone()); } acc }) }
->> filterF(odd, &[1,2,3,4,5])
+>> fn filter_f<P,T:Clone>(p: P, xs: &[T]) -> Vec<T> where P: Fn(&T)->bool { xs.iter().rfold(vec![], |mut acc,x| { if p(x) { acc.insert(0, x.clone()); } acc }) }
+>> filter_f(odd, &[1,2,3,4,5])
 [1, 3, 5]
 
 >> fn dec2int(n: &[i32]) -> i32 { n.iter().fold(0, |acc, x| acc*10+x) }
@@ -1315,77 +1321,77 @@ why we evaluate it before making the recursive call. An alternative would be to
 pass `t` by reference: `t: &T`, but this is not aligned with `p` and `h`.
 
 ```rust
->> fn int2binU(n: i32) -> Vec<i32> { unfold(|x| *x == 0, |x| x % 2, |x| x / 2, n) }
->> int2binU(13)
+>> fn int2bin_u(n: i32) -> Vec<i32> { unfold(|x| *x == 0, |x| x % 2, |x| x / 2, n) }
+>> int2bin_u(13)
 [1, 0, 1, 1]
->> fn chop8U(bits: Vec<i32>) -> Vec<Vec<i32>> { unfold(|v| v.is_empty(), |v| v[..8].to_vec(), |mut v| v.split_off(8), bits) }
->> chop8U(encode("abc"))
+>> fn chop8_u(bits: Vec<i32>) -> Vec<Vec<i32>> { unfold(|v| v.is_empty(), |v| v[..8].to_vec(), |mut v| v.split_off(8), bits) }
+>> chop8_u(encode("abc"))
 [[1, 0, 0, 0, 0, 1, 1, 0], [0, 1, 0, 0, 0, 1, 1, 0], [1, 1, 0, 0, 0, 1, 1, 0]]
 
->> fn unfoldU<A, B>(p: impl Fn(&A) -> bool, h: impl Fn(&A) -> B, t: impl Fn(&A) -> A, x: A) -> impl Iterator<Item = B> { std::iter::successors(Some(x), move |x| Some(t(x))).take_while(move |x| !p(x)).map(move |x| h(&x)) }
->> fn iterateU<A: Clone>(f: impl Fn(&A) -> A, x: A) -> impl Iterator<Item = A> { unfoldU(|_| false, |x: &A| x.clone(), f, x) }
->> iterateU(|x| x * 2, 1).take(10).collect::<Vec<_>>()
+>> fn unfold_u<A, B>(p: impl Fn(&A) -> bool, h: impl Fn(&A) -> B, t: impl Fn(&A) -> A, x: A) -> impl Iterator<Item = B> { std::iter::successors(Some(x), move |x| Some(t(x))).take_while(move |x| !p(x)).map(move |x| h(&x)) }
+>> fn iterate_u<A: Clone>(f: impl Fn(&A) -> A, x: A) -> impl Iterator<Item = A> { unfold_u(|_| false, |x: &A| x.clone(), f, x) }
+>> iterate_u(|x| x * 2, 1).take(10).collect::<Vec<_>>()
 [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]
 ```
 
-**Note:** In order to implement `iterateU` which assumes "lazy" evaluation we
+**Note:** In order to implement `iterate_u` which assumes "lazy" evaluation we
 need to use iterators.
 
 ```rust
->> fn mapU<F,T,S>(f: F, xs: &[T]) -> Vec<S> where F: Fn(&T)->S { unfold(|v| v.is_empty(), |v| f(&v[0]), |v| &v[1..], xs) }
->> mapU(|x| 1+x, &[1,2,3,4,5])
+>> fn map_u<F,T,S>(f: F, xs: &[T]) -> Vec<S> where F: Fn(&T)->S { unfold(|v| v.is_empty(), |v| f(&v[0]), |v| &v[1..], xs) }
+>> map_u(|x| 1+x, &[1,2,3,4,5])
 [2, 3, 4, 5, 6]
 
->> fn addParity(mut bits: Vec<i32>) -> Vec<i32> { bits.push(count(&1, &bits) as i32 % 2); bits }
->> addParity(vec![1,0,1])
+>> fn add_parity(mut bits: Vec<i32>) -> Vec<i32> { bits.push(count(&1, &bits) as i32 % 2); bits }
+>> add_parity(vec![1,0,1])
 [1, 0, 1, 0]
->> addParity(vec![1,1,1])
+>> add_parity(vec![1,1,1])
 [1, 1, 1, 1]
 
->> fn encodeP(s: &str) -> Vec<i32> { s.chars().flat_map(|c| addParity(make8(int2bin(c as i32)))).collect() }
->> encodeP("abc")
+>> fn encode_p(s: &str) -> Vec<i32> { s.chars().flat_map(|c| add_parity(make8(int2bin(c as i32)))).collect() }
+>> encode_p("abc")
 [1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0]
 
->> fn chopN(n: usize, bits: Vec<i32>) -> Vec<Vec<i32>> { bits.chunks(n).map(<[i32]>::to_vec).collect() }
->> fn chop9(bits: Vec<i32>) -> Vec<Vec<i32>> { chopN(9, bits) }
+>> fn chop_n(n: usize, bits: Vec<i32>) -> Vec<Vec<i32>> { bits.chunks(n).map(<[i32]>::to_vec).collect() }
+>> fn chop9(bits: Vec<i32>) -> Vec<Vec<i32>> { chop_n(9, bits) }
 ```
 
-**Note:** `chopN` handles correctly the case when the length of the input vector
+**Note:** `chop_n` handles correctly the case when the length of the input vector
 is not a multiple of `n`.
 
 ```rust
 >> fn init<T>(xs: &[T]) -> &[T] { &xs[..xs.len()-1] }
 
->> fn removeParity(bits: Vec<i32>) -> Vec<i32> { let bitsI = init(&bits).to_vec(); if addParity(bitsI.clone()) == bits { bitsI } else { panic!("Parity error") } }
->> removeParity(vec![1,0,1,0])
+>> fn remove_parity(bits: Vec<i32>) -> Vec<i32> { let bits_i = init(&bits).to_vec(); if add_parity(bits_i.clone()) == bits { bits_i } else { panic!("Parity error") } }
+>> remove_parity(vec![1,0,1,0])
 [1, 0, 1]
->> removeParity(vec![1,1,1,1])
+>> remove_parity(vec![1,1,1,1])
 [1, 1, 1]
->> removeParity(vec![1,1,1,0])
+>> remove_parity(vec![1,1,1,0])
 thread '<unnamed>' panicked at src/lib.rs:...:
 Parity error
 ```
 
 ```rust
->> fn decodeP(bits: Vec<i32>) -> String { chop9(bits).into_iter().map(|b| bin2intF(removeParity(b))).filter_map(|i| char::from_u32(i as u32)).collect() }
+>> fn decode_p(bits: Vec<i32>) -> String { chop9(bits).into_iter().map(|b| bin2int_f(remove_parity(b))).filter_map(|i| char::from_u32(i as u32)).collect() }
 
->> fn faultyChannel(bits: Vec<i32>) -> Vec<i32> { bits[1..].to_vec() }
->> faultyChannel(vec![0,1,0,1])
+>> fn faulty_channel(bits: Vec<i32>) -> Vec<i32> { bits[1..].to_vec() }
+>> faulty_channel(vec![0,1,0,1])
 [1, 0, 1]
 
->> fn transmitP(s: &str) -> String { decodeP(channel(encodeP(s))) }
->> transmitP("test")
+>> fn transmit_p(s: &str) -> String { decode_p(channel(encode_p(s))) }
+>> transmit_p("test")
 "test"
->> fn transmitF(s: &str) -> String { decodeP(faultyChannel(encodeP(s))) }
->> transmitF("test")
+>> fn transmit_f(s: &str) -> String { decode_p(faulty_channel(encode_p(s))) }
+>> transmit_f("test")
 thread '<unnamed>' panicked at src/lib.rs:...:
 Parity error
 
->> fn altMap<F,G,T,S>(f: F, g: G, xs: &[T]) -> Vec<S> where F: Fn(&T)->S, G: Fn(&T)->S { [&f as &dyn Fn(&T) -> S, &g].into_iter().cycle().zip(xs).map(|(h, x)| h(x)).collect() }
->> altMap(|x| 10+x, |x| 100+x, &[0,1,2,3,4])
+>> fn alt_map<F,G,T,S>(f: F, g: G, xs: &[T]) -> Vec<S> where F: Fn(&T)->S, G: Fn(&T)->S { [&f as &dyn Fn(&T) -> S, &g].into_iter().cycle().zip(xs).map(|(h, x)| h(x)).collect() }
+>> alt_map(|x| 10+x, |x| 100+x, &[0,1,2,3,4])
 [10, 101, 12, 103, 14]
->> fn luhnDouble(n: i32) -> i32 { if 2*n > 9 { 2*n-9 } else { 2*n } }
->> fn luhn(ns: &[i32]) -> bool { altMap(|x| luhnDouble(*x), |x| *x, ns).iter().sum::<i32>() % 10 == 0 }
+>> fn luhn_double(n: i32) -> i32 { if 2*n > 9 { 2*n-9 } else { 2*n } }
+>> fn luhn(ns: &[i32]) -> bool { alt_map(|x| luhn_double(*x), |x| *x, ns).iter().sum::<i32>() % 10 == 0 }
 >> luhn(&[1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4])
 true
 ```
